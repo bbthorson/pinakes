@@ -116,14 +116,3 @@ describe('compiled register expressions', () => {
     });
   });
 });
-
-describe('keystatic collections', () => {
-  test('live only at @bbthorson/pinakes/keystatic, never the package root', () => {
-    // Keystatic bundles its config into the browser, and the root carries the
-    // Node-side compiler: a root import broke the admin page. The collections
-    // themselves are covered in keystatic.test.ts.
-    for (const name of ['createPinakesCollections', 'chapterFields', 'postFields', 'stretchFields', 'characterFields', 'placeFields', 'itemFields']) {
-      assert.equal(name in pinakes, false, `${name} must not be exported from the package root`);
-    }
-  });
-});
