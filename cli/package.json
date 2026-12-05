@@ -2,6 +2,11 @@
   "name": "@bbthorson/pinakes",
   "version": "2.0.0",
   "description": "Fictional continuity linter and AT Protocol record compiler",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bbthorson/pinakes.git",
+    "directory": "cli"
+  },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
