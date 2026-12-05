@@ -1,5 +1,5 @@
 ---
-title: Voice model and dated secrets — a character model that survives generation
+title: Behavior model and dated secrets — a character model that survives generation
 status: proposed
 implemented_in: []
 date: 2026-12-05
@@ -7,7 +7,7 @@ driver: Bardcast chapter generation (M5) on Pinakes; Supper Club Secrets as the 
 depends_on: affect-dynamics.md (declared affect, baselines, basins)
 ---
 
-# Voice model and dated secrets
+# Behavior model and dated secrets
 
 ## Decisions
 
@@ -17,11 +17,16 @@ draft, and recorded so the open questions below don't reopen them:
 - **2026-12-05. Craft is Pinakes'; genre is the universe's** (§2). Pinakes
   ships rules about how prose is made. A universe declares what its genre owes
   the reader. Fair-play clueing is genre, not craft.
-- **2026-12-05. A character is a voice model, not a trait list** (§3). Closed
-  trait axes are a measuring instrument (§4), never the model itself.
+- **2026-12-05. A character is a behavior model, not a trait list** (§3). Closed
+  trait axes are a measuring instrument (§4), never the model itself. It is
+  called a *behavior* model, not a voice model, because in Bardcast "voice"
+  means audio (`voice.profile`, the cloned voice), and Bardcast already has a
+  `BehaviorModel` meant for exactly this. That type grows; nothing competes
+  with it.
 - **2026-12-05. A contradiction has a source** (§3.3): `declared` by an
   author, or `inferred` from evidence. Bardcast's contradictions are inferred
-  and stay emergent; the player does not author them.
+  and stay emergent; the player does not author them, but may absorb one into
+  their own sheet (§3.3).
 - **2026-12-05. Secrets are revealed over time, to particular people** (§5).
   Held material gets a holder, a list of who knows it, and a reveal point, and
   `context` withholds by all three.
@@ -62,14 +67,16 @@ then a pack would be a guess.
 The trait axes of §4 are genre too. A quest's `loyalty: liege` has no meaning
 at a dinner table.
 
-## 3. The voice model
+## 3. The behavior model
 
 One per character, in codex frontmatter or a `voice:` block in the character's
-codex file, following the rule of using frontmatter where possible. Every entry
+codex file, following the rule of using frontmatter where possible. It is the
+structured form of what a voice guide says in prose; it has nothing to do with
+how a character sounds in audio. Every entry
 is **dated** and every entry is **subject to the held rules** of §5.
 
 ```yaml
-voice:
+behavior:
   core: "Dry; performs expertise, then translates when he loses the room."
   registers:
     public:
@@ -115,11 +122,11 @@ The example is invented. Notes on the shape:
 
 ### 3.1 In `context` and `brief`
 
-The bundle gains a `## Voice` section: the core voice, the register the scene
+The bundle gains a `## Behavior` section: the core voice, the register the scene
 puts the character in (from the chapter's `registers:` or the brief's setup),
 that register's description, modes and exemplars, the active directives, and
 the arc so far. Per Scene Mode, each character's brief carries only their own
-voice model; a hidden half the character holds is shown to *that character* as
+behavior model; a hidden half the character holds is shown to *that character* as
 something to protect (`holdBack`), never to anyone else.
 
 ### 3.2 As a check
@@ -134,7 +141,9 @@ use: the author declares the model, and traits only check it.
 `source: declared` is authored and trusted. `source: inferred` (Bardcast) is
 proposed by a classifier from evidence and carries the evidence count and the
 divergence that produced it. `context` labels inferred entries as such, and a
-generator treats them as advisory, the way it treats affect.
+generator treats them as advisory, the way it treats affect. An inferred entry
+the player chose to keep (Bardcast's bring-home) stays `inferred` and gains
+`confirmedBy` and a date: the player accepted it, but no one authored it.
 
 ## 4. Trait axes as evidence
 
@@ -153,7 +162,7 @@ Two changes from Bardcast's current use:
 
 Proposed record: `character.traitObservation { character, register, axis,
 distribution, source (chapter or reply ref), createdAt }`, append-only, with the
-voice model's inferred entries derived from it. Whether this is a Pinakes
+behavior model's inferred entries derived from it. Whether this is a Pinakes
 record type or Bardcast app state is open (§7 q2).
 
 ## 5. Dated secrets
@@ -208,7 +217,7 @@ resolved by the author, not by the migration.
 
 ## 6. What Bardcast gets
 
-Bardcast's side is in its own doc (`docs/voice-model-and-secrets.md`): DM
+Bardcast's side is in its own doc (`docs/behavior-model-and-secrets.md`): DM
 prompts carry a register, whispered replies go to a narrower space, the story
 engine proposes reveals to the DM, and a generated chapter is leak-checked
 before it is rendered. From Pinakes it needs:
@@ -216,16 +225,17 @@ before it is rendered. From Pinakes it needs:
 - the library calls (`openMemoryUniverse`, `context`, `sceneRun`,
   `reviewPrepass`) to accept a universe projected from its store, which they
   already do;
-- the voice model, trait axes and secrets of §3–5 in that projection;
+- the behavior model, trait axes and secrets of §3–5 in that projection;
 - a leak check usable on a whole generated chapter, not only on brief moves,
   that returns which secret leaked and at what probability.
 
 ## 7. Open questions
 
-1. **Where the voice model lives in Supper Club Secrets.** Its voice guide is
-   lore prose, partly held. Converting it is authoring work, and the prose
-   version stays the readable one. Is the YAML generated from the guide,
-   reviewed, and then the guide cites it, or the reverse?
+1. **Where the behavior model lives in Supper Club Secrets.** Its voice guide
+   is lore prose, partly held. The recommendation is to generate the structured
+   model from the guide, have the author review it, and keep the guide as the
+   version the author writes in, with a lint that reports where the two have
+   drifted apart. Not yet decided.
 2. **`traitObservation`: record type or app state?** A record makes inferred
    contradictions auditable and portable; it also makes every reading of a
    player permanent once published.
