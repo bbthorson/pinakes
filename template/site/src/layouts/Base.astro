@@ -1,6 +1,7 @@
 ---
 import '../styles/base.css';
 import ThemeToggle from '../components/ThemeToggle.astro';
+import { REHEARSAL } from '../lib/serving';
 
 interface Props {
   title: string;
@@ -22,6 +23,9 @@ const {
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <!-- A review or rehearsal build serves chapters the real site doesn't yet;
+         it must never be indexed in its place. -->
+    {REHEARSAL && <meta name="robots" content="noindex, nofollow" />}
     
     <!-- standard.site verification link tag -->
     {documentUri && <link rel="site.standard.document" href={documentUri} />}
@@ -32,6 +36,7 @@ const {
     <meta property="og:description" content={description} />
   </head>
   <body>
+    {REHEARSAL && <div class="rehearsal-banner" role="status">{REHEARSAL}</div>}
     <div class="site-container">
       <header class="site-header">
         <a href="/" class="site-title">
@@ -51,3 +56,14 @@ const {
     </div>
   </body>
 </html>
+
+<style>
+  .rehearsal-banner {
+    background: var(--color-accent);
+    color: var(--color-bg);
+    font-family: var(--font-sans);
+    font-size: 0.85rem;
+    text-align: center;
+    padding: 0.4rem 1rem;
+  }
+</style>

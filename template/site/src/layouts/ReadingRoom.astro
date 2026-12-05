@@ -3,6 +3,7 @@ import Base from './Base.astro';
 
 interface Props {
   bookSlug?: string;
+  bookTitle?: string;
   chapter: number;
   title: string;
   date?: string;
@@ -15,6 +16,7 @@ interface Props {
 
 const {
   bookSlug = 'book1',
+  bookTitle,
   chapter,
   title,
   date,
@@ -24,11 +26,26 @@ const {
   next,
   documentUri,
 } = Astro.props;
+const contents = `/#${bookSlug}`;
 ---
 
 <Base title={`Chapter ${chapter}: ${title}`} documentUri={documentUri}>
   <article class="reading-room">
+    <!-- The way back sits at the top as well as the foot, so a reader who
+         opens a chapter by mistake needn't scroll it to leave. -->
+    <nav class="chapter-nav chapter-nav-top" aria-label="Chapters">
+      {prev ? (
+        <a href={`/books/${bookSlug}/read/${prev}`} class="nav-prev">
+          &larr; Chapter {prev}
+        </a>
+      ) : (
+        <span />
+      )}
+      <a href={contents} class="nav-contents">All chapters</a>
+    </nav>
+
     <div class="chapter-meta">
+      {bookTitle && <span>{bookTitle} · </span>}
       <span>Chapter {chapter}</span>
       {day && <span> · {day}</span>}
       {date && <span> · {date}</span>}
@@ -41,7 +58,7 @@ const {
       <slot />
     </div>
 
-    <nav class="chapter-nav">
+    <nav class="chapter-nav" aria-label="Previous and next chapter">
       {prev ? (
         <a href={`/books/${bookSlug}/read/${prev}`} class="nav-prev">
           &larr; Chapter {prev}
@@ -55,7 +72,7 @@ const {
           Chapter {next} &rarr;
         </a>
       ) : (
-        <span class="nav-end">The End</span>
+        <a href={contents} class="nav-next">All chapters</a>
       )}
     </nav>
   </article>
@@ -65,8 +82,11 @@ const {
   .reading-room {
     margin-top: 1rem;
   }
-  .nav-end {
-    color: var(--color-text-muted);
-    font-style: italic;
+  .chapter-nav-top {
+    margin: 0 0 2rem;
+    padding: 0 0 1rem;
+    border-top: none;
+    border-bottom: 1px solid var(--color-border);
+    font-size: 0.9rem;
   }
 </style>
