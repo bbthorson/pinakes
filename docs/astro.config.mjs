@@ -45,7 +45,6 @@ export default defineConfig({
             { label: 'Prose to records', slug: 'prose-to-records' },
             { label: 'Continuity and drift', slug: 'continuity-and-drift' },
             { label: 'Prose triage', slug: 'prose-triage' },
-            { label: 'Keystatic CMS', slug: 'keystatic' },
             { label: 'Affect', slug: 'affect-simulation' },
             { label: 'Probabilistic writing & review', slug: 'probabilistic-layer' },
             { label: 'MCP & Cloudflare Workers', slug: 'mcp-and-cloudflare' },

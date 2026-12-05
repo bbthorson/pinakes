@@ -9,10 +9,6 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./keystatic": {
-      "types": "./dist/keystatic/index.d.ts",
-      "default": "./dist/keystatic/index.js"
-    },
     "./package.json": "./package.json"
   },
   "bin": {
@@ -41,7 +37,6 @@
     "zod": "^3.22.4"
   },
   "devDependencies": {
-    "@keystatic/core": "^0.6.9",
     "@types/node": "^20.11.0",
     "typescript": "^5.3.3"
   },
