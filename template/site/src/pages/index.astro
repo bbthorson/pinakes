@@ -1,31 +1,43 @@
 ---
 import Base from '../layouts/Base.astro';
-import { getCollection } from 'astro:content';
+import { publishedBooks } from '../lib/books';
+import { served } from '../lib/serving';
 
-const allChapters = await getCollection('chapters');
-const chapters = allChapters.sort((a, b) => a.data.chapter - b.data.chapter);
+// Each published book's served chapters (lib/serving.ts): a chapter whose
+// publishDate hasn't come has no row, so the contents never list ahead.
+const books = await Promise.all(
+  publishedBooks().map(async (book) => ({ book, chapters: await served(book) })),
+);
+const shown = books.filter((b) => b.chapters.length > 0);
 ---
 
 <Base title="Table of Contents">
   <section class="menu-intro">
     <h1>Table of Contents</h1>
-    <p class="subtitle">Book 1</p>
   </section>
 
-  <ol class="chapter-list">
-    {chapters.map((ch) => (
-      <li class="chapter-item">
-        <a href={`/books/book1/read/${ch.data.chapter}`} class="chapter-link">
-          <span class="chapter-num">Chapter {ch.data.chapter}</span>
-          <span class="chapter-name">{ch.data.title}</span>
-          {ch.data.day && <span class="chapter-day">{ch.data.day}</span>}
-        </a>
-      </li>
-    ))}
-  </ol>
+  {shown.map(({ book, chapters }) => (
+    <section class="book" id={book.id}>
+      <p class="subtitle">{book.title}</p>
+      <ol class="chapter-list">
+        {chapters.map((ch) => (
+          <li class="chapter-item">
+            <a href={`/books/${book.id}/read/${ch.data.chapter}`} class="chapter-link">
+              <span class="chapter-num">Chapter {ch.data.chapter}</span>
+              <span class="chapter-name">{ch.data.title}</span>
+              {ch.data.day && <span class="chapter-day">{ch.data.day}</span>}
+            </a>
+          </li>
+        ))}
+      </ol>
+    </section>
+  ))}
 
-  {chapters.length === 0 && (
-    <p class="empty-notice">No chapters found yet. Draft your first chapter in Keystatic or in <code>stories/</code>!</p>
+  {shown.length === 0 && (
+    <p class="empty-notice">
+      No chapters are out yet. A chapter appears once its book is published in
+      <code>site/src/lib/books.ts</code> and its <code>publishDate</code> has passed.
+    </p>
   )}
 </Base>
 
@@ -36,6 +48,9 @@ const chapters = allChapters.sort((a, b) => a.data.chapter - b.data.chapter);
   .menu-intro h1 {
     margin: 0;
     font-size: 2.5rem;
+  }
+  .book + .book {
+    margin-top: 2.5rem;
   }
   .subtitle {
     color: var(--color-text-muted);

@@ -8,6 +8,7 @@
     "dev": "astro dev",
     "prebuild": "pinakes compile --root ..",
     "build": "astro build",
+    "review": "PINAKES_PREVIEW=1 astro dev",
     "preview": "astro preview"
   },
   "dependencies": {

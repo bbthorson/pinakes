@@ -1,37 +1,46 @@
 ---
-import { getCollection, render } from 'astro:content';
+import { render } from 'astro:content';
 import ReadingRoom from '../../../../layouts/ReadingRoom.astro';
+import type { GetStaticPaths } from 'astro';
+import { publishedBooks } from '../../../../lib/books';
+import { served } from '../../../../lib/serving';
 import { documentUri } from '../../../../lib/standard-site';
 
-export async function getStaticPaths() {
-  const allChapters = await getCollection('chapters');
-  const chapters = allChapters.sort((a, b) => a.data.chapter - b.data.chapter);
+// A page only for a served chapter (lib/serving.ts): one with no publishDate,
+// or one whose date hasn't come, has no URL at all. Prev and next run over the
+// served chapters only, so the last page never links ahead of the release.
+export const getStaticPaths = (async () => {
+  const perBook = await Promise.all(
+    publishedBooks().map(async (book) => ({ book, chapters: await served(book) })),
+  );
+  return perBook.flatMap(({ book, chapters }) =>
+    chapters.flatMap((entry, i) => {
+      const props = {
+        book,
+        entry,
+        prev: chapters[i - 1]?.data.chapter ?? null,
+        next: chapters[i + 1]?.data.chapter ?? null,
+      };
+      // Both /read/7 and /read/07 resolve.
+      const unpadded = String(entry.data.chapter);
+      const padded = unpadded.padStart(2, '0');
+      return [...new Set([unpadded, padded])].map((chapter) => ({
+        params: { book: book.id, chapter },
+        props,
+      }));
+    }),
+  );
+}) satisfies GetStaticPaths;
 
-  return chapters.flatMap((entry, i) => {
-    const chNum = entry.data.chapter;
-    const props = {
-      entry,
-      prev: chapters[i - 1]?.data.chapter ?? null,
-      next: chapters[i + 1]?.data.chapter ?? null,
-    };
-    const unpadded = String(chNum);
-    const padded = unpadded.padStart(2, '0');
-    const paths = [{ params: { book: 'book1', chapter: unpadded }, props }];
-    if (padded !== unpadded) {
-      paths.push({ params: { book: 'book1', chapter: padded }, props });
-    }
-    return paths;
-  });
-}
-
-const { entry, prev, next } = Astro.props;
+const { book, entry, prev, next } = Astro.props;
 const { Content } = await render(entry);
 const { chapter, title, date, day, pov, publishDate } = entry.data;
-const docUri = documentUri('book1', chapter, publishDate);
+const docUri = documentUri(book.id, chapter, publishDate);
 ---
 
 <ReadingRoom
-  bookSlug="book1"
+  bookSlug={book.id}
+  bookTitle={book.title}
   chapter={chapter}
   title={title}
   date={date}

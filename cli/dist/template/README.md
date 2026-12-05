@@ -36,3 +36,19 @@ Extract and export narrative events and profiles into portable Lexicon JSON form
 ```sh
 npx @bbthorson/pinakes compile
 ```
+
+### 4. Serve the Reader Site
+The site in `site/` serves a book only once you list it in
+`site/src/lib/books.ts` with `published: true`, and a chapter only once its
+`publishDate` has passed. A chapter with no `publishDate` is never served. The
+site is static, so rebuild it at each drop. Before release, check what readers
+will see:
+
+```sh
+cd site
+npm run review                      # every chapter, whatever its date
+PINAKES_AS_OF=2026-10-11 npm run build   # the site as it will stand that day
+```
+
+Both put a banner and a `noindex` on every page, so neither can pass for the
+real site.
