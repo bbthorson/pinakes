@@ -80,3 +80,56 @@ jobs:
       - name: Test
         working-directory: cli
         run: npm test
+
+  # The hosted MCP Worker imports the CLI from ../cli, so a change to the CLI
+  # can break it, and nothing ran its tests or type-check until this job.
+  worker:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            cli/package-lock.json
+            worker/package-lock.json
+
+      - name: Install
+        run: |
+          (cd cli && npm ci && npm run build)
+          (cd worker && npm ci)
+
+      - name: Type-check
+        working-directory: worker
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: worker
+        run: npm test
+
+  # The starter site that `pinakes init` copies, built as an author would build
+  # it, against a fixture book with past, future-dated and undated chapters.
+  # It once shipped unable to build, and serving unreleased chapters, unseen.
+  template-site:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cli/package-lock.json
+
+      - name: Build the CLI
+        working-directory: cli
+        run: npm ci && npm run build
+
+      - name: Build a new universe's site
+        run: .github/scripts/check-template-site.sh
