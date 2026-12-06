@@ -18,15 +18,15 @@ id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
 # Default GitHub repo (`owner/repo`) and branch when not passed per request.
 GITHUB_REPO = "owner/your-universe-repo"
 GITHUB_REF = "main"
-# Comma-separated GitHub usernames allowed to sign in via OAuth.
-# Fails closed if empty.
-ALLOWED_GITHUB_USERS = "bbthorson"
+# Comma-separated DIDs allowed to call /mcp/scene and /mcp/author, with an AT
+# Protocol service-auth JWT (README "Auth"). Fails closed if empty.
+PINAKES_ALLOWED_DIDS = ""
+# This Worker's DID, the `aud` tokens must name. Leave unset to use
+# did:web:<the host it's called at>, which is what the header helper assumes.
+# PINAKES_SERVICE_DID = "did:web:pinakes.example.com"
 # Daily cap on Workers AI Clef calls to prevent runaway agent loops.
 MAX_DAILY_CLEF_CALLS = "500"
 
 # Set these via `wrangler secret put <NAME>`:
-# - PINAKES_MCP_TOKEN       (optional static Bearer token for personal scripts/CLI)
-# - GITHUB_TOKEN            (optional PAT for private repo sync when using Bearer auth)
-# - GITHUB_CLIENT_ID        (GitHub OAuth App client ID for Claude.ai / remote web MCP)
-# - GITHUB_CLIENT_SECRET    (GitHub OAuth App client secret)
+# - GITHUB_TOKEN            (read access to the universe repo; needed if private)
 # - GITHUB_WEBHOOK_SECRET   (optional HMAC-SHA256 secret for POST /webhook/github)

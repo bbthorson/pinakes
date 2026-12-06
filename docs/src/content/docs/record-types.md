@@ -2,11 +2,11 @@
 title: "Record types"
 ---
 
-`pinakes compile` emits eight record types and writes a Lexicon document for each
-one. This guide covers what they are, why the set is shaped this way, and where
+`pinakes compile` emits nine record types and writes a Lexicon document for each
+one. It also writes one ledger that is not a record type (below). This guide covers what they are, why the set is shaped this way, and where
 identity fits.
 
-Examples are from [Supper Club Secrets](https://github.com/bbthorson/supper_club_secrets),
+Examples are from [Supper Club Secrets](https://supperclubsecrets.com),
 whose `project.nsid` is `com.supperclubsecrets`.
 
 ## The nine types
@@ -15,26 +15,33 @@ whose `project.nsid` is `com.supperclubsecrets`.
 | --- | --- | --- | --- |
 | `<nsid>.character.profile` | One per active character | `records/series/character_profiles.json` | 13 |
 | `<nsid>.character.stateEvent` | One per character per chapter they appear in | `records/<book>/character_state_events.json` | 97 |
-| `<nsid>.character.affect.event` | One per character per chapter that declares `affect:` for them | `records/<book>/character_affect_events.json` | 0 |
+| `<nsid>.character.affect.event` | One per character per chapter that declares `affect:` for them | `records/<book>/character_affect_events.json` | 96 |
 | `<nsid>.scene` | One per chapter | `records/<book>/scenes.json` | 25 |
 | `<nsid>.place` | One per location | `records/series/places.json` | 14 |
 | `<nsid>.item` | One per tracked object | `records/series/items.json` | 1 |
 | `<nsid>.custodyEvent` | One per hand-off | `records/<book>/custody_events.json` | 3 |
-| `<nsid>.character.post` | One per authored post | `records/<book>/character_posts.json` | 0 |
-| `<nsid>.character.stretch` | One per character per stretch | `records/<book>/character_stretches.json` | 6 |
+| `<nsid>.character.post` | One per authored post | `records/<book>/character_posts.json` | 69 |
+| `<nsid>.character.stretch` | One per character per stretch | `records/<book>/character_stretches.json` | 12 |
 
 Seven of the nine are projected out of finished prose and codex files. `character.post` and
 `character.stretch` are authored, and each compiles into corresponding AT Protocol streams. A stretch that declares `affect:` also carries VAD coordinates and, when they fall in one, an attractor basin with advisory tendencies.
 
-Three are series-wide and five are per-book. That split is not cosmetic: a
+Three are series-wide and six are per-book. That split is not cosmetic: a
 character's identity and a location's description are properties of the
 universe, while what happened and how someone felt are properties of a
-particular story inside it. Book 2 will add
-`records/book2/scenes.json` without touching `records/series/`.
+particular story inside it. Book 2 added `records/book2/` without touching
+`records/series/`.
 
-## Why these six are projected
+Alongside them, `records/series/entity_first_appearances.json` is the
+**first-appearance ledger**: for each character, place and item, the first
+chapter in which it is present, referenced and named on-page, across every
+book. It has no Lexicon and is not published; it is for tools, such as the
+`backward-mid` lens of [`pinakes review`](/pinakes/commands/review/) and
+`pinakes_first_appearances` in Author-Mode [MCP](/pinakes/commands/mcp/).
 
-The six extracted types decompose a character-driven narrative along the two
+## Why these are projected
+
+The projected types decompose a character-driven narrative along the two
 axes that actually have to stay continuous.
 
 **Who and where are stable.** `character.profile` and `place` are the standing
@@ -42,9 +49,9 @@ cast and the standing set. They change slowly, between books rather than between
 chapters, and they are what a reader-facing surface renders a character page or
 a location page from.
 
-**What and how are events.** `scene`, `character.stateEvent`, and
-`custodyEvent` are dated, append-only, and ordered by story time. They are the
-stream.
+**What and how are events.** `scene`, `character.stateEvent`,
+`character.affect.event` and `custodyEvent` are dated, append-only, and ordered
+by story time. They are the stream.
 
 The same split runs through objects: `item` is the standing prop, `custodyEvent`
 is where it went.

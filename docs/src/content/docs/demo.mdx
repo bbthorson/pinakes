@@ -4,14 +4,14 @@ tableOfContents: false
 ---
 import RecordBrowser from '../../components/RecordBrowser.astro';
 
-A reader-facing surface for [Supper Club Secrets](https://github.com/bbthorson/supper_club_secrets),
-built from nothing but its compiled records. It is what the
+A reader-facing surface for Book 1 of Supper Club Secrets, built from nothing
+but its compiled records. It is what the
 [outward layer](../concepts/#inward-and-outward-layers) is for: `pinakes compile`
 turns chapters and the codex into records, and anything can read them without
 knowing about Pinakes.
 
-Set how far you have read. Scenes, posts, register changes and item hand-offs
-each carry a `chapterRef`, and nothing past your position is shown, so the page
+Set how far you have read. Scenes, posts and register changes each carry a
+`chapterRef`, and nothing past your position is shown, so the page
 never spoils what you haven't reached. Characters and places appear once
 something you have read names them.
 
@@ -23,6 +23,13 @@ The page fetches one file, [`records.json`](/pinakes/demo/records.json), and fil
 in the browser. `docs/scripts/sync-demo.mjs` produces that file by compiling the
 universe through the [library API](../library/) with `write: false`, so the
 universe's own `records/` directory is never touched.
+
+That file is public, so it holds only what the universe itself publishes: the
+record types and fields its publishing step sends to the network, the chapters
+whose `publishDate` has passed, and the posts marked for the public feed. Craft
+fields (a scene's `beat` and `primaryEvent`, a profile's `oneLine`), place
+descriptions, character stretches and the cast's private group chat stay out,
+as they do on the universe's own site.
 
 Two choices a real surface would make too:
 

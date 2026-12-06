@@ -25,10 +25,19 @@ export default defineConfig({
         {
           label: 'Commands',
           items: [
+            { label: 'init', slug: 'commands/init' },
             { label: 'lint', slug: 'commands/lint' },
             { label: 'compile', slug: 'commands/compile' },
             { label: 'prose-check', slug: 'commands/prose-check' },
             { label: 'context', slug: 'commands/context' },
+            { label: 'renumber', slug: 'commands/renumber' },
+            { label: 'brief', slug: 'commands/brief' },
+            { label: 'sample', slug: 'commands/sample' },
+            { label: 'compose', slug: 'commands/compose' },
+            { label: 'scene-run', slug: 'commands/scene-run' },
+            { label: 'review', slug: 'commands/review' },
+            { label: 'calibrate', slug: 'commands/calibrate' },
+            { label: 'mcp', slug: 'commands/mcp' },
           ],
         },
         {
