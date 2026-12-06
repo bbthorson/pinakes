@@ -1,9 +1,9 @@
 /**
  * Authentication for the hosted Pinakes Worker.
  *
- * One way in: an AT Protocol service-auth JWT (service-auth.ts) from a DID on
- * `PINAKES_ALLOWED_DIDS`, for this deployment (`aud`) and this endpoint
- * (`lxm`). The callers are agents and services (a coding agent through
+ * One way in: an AT Protocol service-auth JWT (service-auth.ts) from a DID
+ * allowed on the endpoint called, for this deployment (`aud`) and this endpoint
+ * (`lxm`). Each endpoint has its own allowlist (allowedDids). The callers are agents and services (a coding agent through
  * scripts/service-auth-header.mjs, later a bot), never a browser, so there is
  * no OAuth flow and no static token. Fails closed: no allowlist, no audience,
  * or an unresolvable key is a refusal.
@@ -32,14 +32,26 @@ export async function timingSafeEqual(a: string, b: string): Promise<boolean> {
   return diff === 0 && a.length === b.length;
 }
 
-/** `PINAKES_ALLOWED_DIDS`: comma-separated DIDs that may call. Empty refuses all. */
-export function allowedDids(env: Env): Set<string> {
-  return new Set(
-    (env.PINAKES_ALLOWED_DIDS ?? '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-  );
+function didList(value: string | undefined): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
+ * The DIDs that may call one endpoint. `PINAKES_AUTHOR_DIDS` may call both;
+ * `PINAKES_SCENE_DIDS` only `/mcp/scene`. Author Mode serves the whole canon,
+ * held secrets included, and Scene Mode only as-of context, so a bot that
+ * answers readers goes on the Scene list: with one list for both, any DID let
+ * in for Scene could mint an Author token too, since a caller's PDS signs
+ * whatever `lxm` it asks for. Both empty refuses everyone.
+ */
+export function allowedDids(env: Env, mode: McpMode): Set<string> {
+  return new Set([
+    ...didList(env.PINAKES_AUTHOR_DIDS),
+    ...(mode === 'scene' ? didList(env.PINAKES_SCENE_DIDS) : []),
+  ]);
 }
 
 /**
@@ -53,12 +65,19 @@ export function serviceDid(request: Request, env: Env): string {
 
 export type AuthOutcome =
   | { ok: true; session: AuthSession }
-  | { ok: false; status: 401 | 403; error: string };
+  | { ok: false; status: 401 | 403 | 500; error: string };
 
 /** Authenticates a request to an MCP endpoint. */
 export async function authenticateRequest(request: Request, env: Env, mode: McpMode): Promise<AuthOutcome> {
   const m = (request.headers.get('Authorization') ?? '').match(/^Bearer\s+(\S+)\s*$/i);
   if (!m) return { ok: false, status: 401, error: 'authentication_required' };
+  // The old single list meant both endpoints. Ignoring it would quietly lock
+  // its DIDs out; honouring it would quietly hand a Scene caller Author Mode.
+  // Neither: refuse until it is renamed.
+  if (didList(env.PINAKES_ALLOWED_DIDS).length) {
+    console.error('[auth] PINAKES_ALLOWED_DIDS is no longer read: move its DIDs to PINAKES_AUTHOR_DIDS or PINAKES_SCENE_DIDS');
+    return { ok: false, status: 500, error: 'server_misconfigured' };
+  }
 
   const result = await verifyServiceAuth(m[1], {
     expectedAudience: serviceDid(request, env),
@@ -71,13 +90,13 @@ export async function authenticateRequest(request: Request, env: Env, mode: McpM
     return { ok: false, status: 401, error: 'invalid_token' };
   }
   // Checked after the signature, so the DID is the caller's, not a claim.
-  if (!allowedDids(env).has(result.iss)) {
+  if (!allowedDids(env, mode).has(result.iss)) {
     return { ok: false, status: 403, error: 'did_not_allowed' };
   }
   return { ok: true, session: { subject: result.iss } };
 }
 
-export function authErrorResponse(outcome: { status: 401 | 403; error: string }): Response {
+export function authErrorResponse(outcome: { status: 401 | 403 | 500; error: string }): Response {
   return new Response(JSON.stringify({ error: outcome.error }), {
     status: outcome.status,
     headers: {

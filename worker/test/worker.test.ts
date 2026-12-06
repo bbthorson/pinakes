@@ -88,7 +88,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     AUTH_KV: makeMockKV(),
     GITHUB_REPO: 'bbthorson/demo',
     GITHUB_REF: 'main',
-    PINAKES_ALLOWED_DIDS: ALICE,
+    PINAKES_AUTHOR_DIDS: ALICE,
     MAX_DAILY_CLEF_CALLS: '2',
     ...overrides,
   };
@@ -209,9 +209,31 @@ describe('service auth on the MCP endpoints', () => {
     assert.equal(res.status, 403);
   });
 
-  test('an empty allowlist refuses everyone', async () => {
-    const res = await worker.fetch(call('/mcp/scene', await mint({})), makeEnv({ PINAKES_ALLOWED_DIDS: '' }));
+  test('empty allowlists refuse everyone', async () => {
+    const res = await worker.fetch(call('/mcp/scene', await mint({})), makeEnv({ PINAKES_AUTHOR_DIDS: '' }));
     assert.equal(res.status, 403);
+  });
+
+  test('a Scene DID can call Scene Mode but never Author Mode, even with an Author token', async () => {
+    const env = makeEnv({ PINAKES_AUTHOR_DIDS: '', PINAKES_SCENE_DIDS: ALICE });
+    assert.equal((await worker.fetch(call('/mcp/scene', await mint({})), env)).status, 200);
+    const res = await worker.fetch(call('/mcp/author', await mint({ lxm: LXM.author })), env);
+    assert.equal(res.status, 403);
+  });
+
+  test('an Author DID can call both endpoints', async () => {
+    const env = makeEnv();
+    assert.equal((await worker.fetch(call('/mcp/scene', await mint({})), env)).status, 200);
+    assert.equal((await worker.fetch(call('/mcp/author', await mint({ lxm: LXM.author })), env)).status, 200);
+  });
+
+  test('the old single allowlist refuses every call rather than guess which endpoint it meant', async () => {
+    const env = makeEnv({ PINAKES_ALLOWED_DIDS: ALICE });
+    for (const [path, lxm] of [['/mcp/scene', LXM.scene], ['/mcp/author', LXM.author]] as const) {
+      const res = await worker.fetch(call(path, await mint({ lxm })), env);
+      assert.equal(res.status, 500);
+      assert.equal(((await res.json()) as { error: string }).error, 'server_misconfigured');
+    }
   });
 
   test('expired, over-long and future-dated tokens are refused', async () => {
