@@ -56,6 +56,13 @@ export interface ClefScorerOptions {
  * - `{ result: { answers: [...] } }` (Workers AI envelope)
  * - `{ answers: [...] }` (direct Jev-API)
  * - `{ result: [...] }` or raw array `[...]`
+ *
+ * Fails closed: a question with no usable answer throws, naming it. This used
+ * to fill the gap with a uniform distribution, so a response in a shape the
+ * parser didn't know, or probabilities keyed `Yes` for an option `yes`, turned
+ * every move choice into a coin toss and every review escalation into noise,
+ * with nothing to say so. The tests' fake scorers all return the shape this
+ * expects, so only a loud failure can show a real response that doesn't.
  */
 export declare function parseClefResponse(payload: any, questions: DecisionQuestion[]): ScoredAnswer[];
 /**
