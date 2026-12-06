@@ -66,3 +66,17 @@ off }` turns it off for the whole universe. See [Affect](/pinakes/affect-simulat
 The bundle is horizon-safe, not knowledge-safe. It guarantees nothing from the
 future; it cannot guarantee the included past contains only what the character
 knows. That judgment stays with the author.
+
+## Options
+
+| Option | Required | Default | What it does |
+| --- | --- | --- | --- |
+| `<character>` | argument |  | Character, by registry name or id |
+| `--as-of <date>` | yes |  | Story date to assemble from, YYYY-MM-DD |
+| `-r, --root <path>` |  | current directory | Project root directory |
+| `-s, --story <name>` |  |  | Story directory or book key (for book-scoped guest character stubs) |
+| `--json` |  |  | Emit the bundle as JSON instead of Markdown |
+| `--full-state` |  |  | Include state-event annotations (authored omnisciently; may exceed what the character knows) |
+| `-o, --out <file>` |  |  | Write to this file instead of stdout |
+
+`--story` matters only for a guest character with a book-scoped card (`stories/<story>/characters/<slug>.md`) in more than one book. See [Probabilistic writing](/pinakes/probabilistic-layer/#1-guest--book-scoped-character-stubs-in-context).

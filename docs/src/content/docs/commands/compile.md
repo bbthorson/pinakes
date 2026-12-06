@@ -21,7 +21,7 @@ records/
 │   ├── <nsid>.custodyEvent.json
 │   ├── <nsid>.character.post.json
 │   └── <nsid>.character.stretch.json
-├── book1/
+├── book1/                            # one directory per book: book2/, …
 │   ├── scenes.json                    # Lexicon: *.scene
 │   ├── character_state_events.json    # Lexicon: *.character.stateEvent
 │   ├── character_affect_events.json   # Lexicon: *.character.affect.event (only with chapter affect:)
@@ -31,10 +31,27 @@ records/
 └── series/
     ├── places.json                    # Lexicon: *.place
     ├── character_profiles.json        # Lexicon: *.character.profile
-    └── items.json                     # Lexicon: *.item
+    ├── items.json                     # Lexicon: *.item
+    └── entity_first_appearances.json  # The first-appearance ledger: no Lexicon, not a record type
 ```
 
 `compile` also removes files from a previous run that it no longer produces — a deleted book's directory, a record type a book stopped producing, Lexicon documents for an old NSID — and lists each as `removed stale`. Only the file names above are ever removed.
+
+## What fails `compile`
+
+`compile` judges structure: a record that can't be built, or that two sources
+would both build, fails it. `lint` judges continuity, and doesn't report these.
+
+| Rule | What it catches |
+| --- | --- |
+| `lexicon-validation` | A record that doesn't match its Lexicon (below) |
+| `duplicate-record-id` | Two sources producing one record id. The first keeps it |
+| `duplicate-book` | Two story directories that compile to one book key (`01_book` and `01_book_draft` are both `book1`). The second isn't compiled |
+| `post-author` | A post whose `author` is missing or doesn't resolve to a registry character |
+| `stretch-character` | A stretch whose `character` is missing or doesn't resolve to a registry character |
+
+The registry's account checks (`invalid-did` and the rest, in the next table)
+fail both `compile` and `lint`.
 
 ## What the codex carries into records
 

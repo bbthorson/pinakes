@@ -43,13 +43,13 @@ pinakes calibrate -d beats.jsonl --scorers clef-flash,clef                 # JSO
 pinakes mcp --mode scene                                                   # local MCP server over stdio (scene or author mode)
 ```
 
-For remote web clients (Claude.ai, etc.), [`worker/`](worker/) provides a hosted Cloudflare Worker with Streamable HTTP MCP (`/mcp/scene` and `/mcp/author`), GitHub-to-R2 snapshot caching, GitHub OAuth 2.1 + allowlist / Bearer auth, and native Workers AI Clef bindings.
+For agents and services off the author's machine, [`worker/`](worker/) provides a hosted Cloudflare Worker with Streamable HTTP MCP (`/mcp/scene` and `/mcp/author`), GitHub-to-R2 snapshot caching, AT Protocol DID auth (a service-auth JWT from an allowed DID), and native Workers AI Clef bindings.
 
 ## Documentation
 
 * **[Concepts](docs/src/content/docs/concepts.md)**: where the name comes from, the Golden Rule, and the inward and outward layers
 * **[Getting started](docs/src/content/docs/getting-started.md)**: installing, `pinakes init`, and the directory layout
-* **Commands**: [`lint`](docs/src/content/docs/commands/lint.md), [`compile`](docs/src/content/docs/commands/compile.md), [`prose-check`](docs/src/content/docs/commands/prose-check.md), [`context`](docs/src/content/docs/commands/context.md)
+* **Commands**: [`init`](docs/src/content/docs/commands/init.md), [`lint`](docs/src/content/docs/commands/lint.md), [`compile`](docs/src/content/docs/commands/compile.md), [`prose-check`](docs/src/content/docs/commands/prose-check.md), [`context`](docs/src/content/docs/commands/context.md), [`renumber`](docs/src/content/docs/commands/renumber.md), [`brief`](docs/src/content/docs/commands/brief.md), [`sample`](docs/src/content/docs/commands/sample.md), [`compose`](docs/src/content/docs/commands/compose.md), [`scene-run`](docs/src/content/docs/commands/scene-run.md), [`review`](docs/src/content/docs/commands/review.md), [`calibrate`](docs/src/content/docs/commands/calibrate.md), [`mcp`](docs/src/content/docs/commands/mcp.md)
 * **[Using Pinakes as a library](docs/src/content/docs/library.md)**: `import { lint, openMemoryUniverse, PinakesMcpServer } from '@bbthorson/pinakes'`
 * **[Guides](docs/src/content/docs/guides.md)**: [record types](docs/src/content/docs/record-types.md), [prose to records](docs/src/content/docs/prose-to-records.md), [continuity and drift](docs/src/content/docs/continuity-and-drift.md), [prose triage](docs/src/content/docs/prose-triage.md), [probabilistic writing & review](docs/src/content/docs/probabilistic-layer.md), and [MCP & Cloudflare Workers](docs/src/content/docs/mcp-and-cloudflare.md)
 
