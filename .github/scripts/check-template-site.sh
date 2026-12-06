@@ -30,9 +30,16 @@ sed -i "s|export const BOOKS: BookEntry\[\] = \[\];|export const BOOKS: BookEntr
 grep -q "01_ci_book" "$u/site/src/lib/books.ts" || { echo "::error::could not register the fixture book in books.ts"; exit 1; }
 
 cd "$u/site"
+# The CLI in this checkout, not the one on npm that the template names. Point
+# the dependency at it before installing: a release PR bumps the template to
+# the version it is about to publish, which npm doesn't have yet.
+node -e '
+  const fs = require("fs"), p = "package.json", pkg = JSON.parse(fs.readFileSync(p, "utf8"));
+  if (!pkg.devDependencies?.["@bbthorson/pinakes"]) throw new Error("the template site no longer depends on @bbthorson/pinakes");
+  pkg.devDependencies["@bbthorson/pinakes"] = "file:" + process.argv[1];
+  fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
+' "$repo/cli"
 npm install --no-audit --no-fund --loglevel=error
-# The CLI in this checkout, not the one on npm that the template names.
-npm install --no-save --no-audit --no-fund --loglevel=error "$repo/cli"
 npm run build
 
 fail=0
