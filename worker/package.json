@@ -1,6 +1,6 @@
 {
   "name": "@bbthorson/pinakes-worker",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Hosted Cloudflare Worker MCP server for Pinakes (GitHub + R2 cache + native Workers AI Clef)",
@@ -11,6 +11,8 @@
     "test": "node --experimental-strip-types --test 'test/**/*.test.ts'"
   },
   "dependencies": {
+    "@atproto/crypto": "^0.5.9",
+    "@atproto/syntax": "^0.8.0",
     "@bbthorson/pinakes": "file:../cli"
   },
   "devDependencies": {

@@ -10,21 +10,21 @@ export interface Env {
   // Vars
   GITHUB_REPO?: string;
   GITHUB_REF?: string;
-  ALLOWED_GITHUB_USERS?: string;
+  /** Comma-separated DIDs allowed to call the MCP endpoints. Empty refuses all. */
+  PINAKES_ALLOWED_DIDS?: string;
+  /** This deployment's DID, the `aud` tokens must name. Defaults to did:web of the host. */
+  PINAKES_SERVICE_DID?: string;
   MAX_DAILY_CLEF_CALLS?: string;
 
   // Secrets (`wrangler secret put`)
-  PINAKES_MCP_TOKEN?: string;
+  /** Reads the universe repo, for sync and the webhook. Needed for a private repo. */
   GITHUB_TOKEN?: string;
-  GITHUB_CLIENT_ID?: string;
-  GITHUB_CLIENT_SECRET?: string;
   GITHUB_WEBHOOK_SECRET?: string;
 }
 
 export interface AuthSession {
+  /** The caller's DID, verified. */
   subject: string;
-  method: 'bearer' | 'oauth';
-  githubToken?: string;
 }
 
 export interface RepoSnapshot {
