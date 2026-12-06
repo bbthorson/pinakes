@@ -164,11 +164,22 @@ const url = recordsUrl || defaultUrl;
       const sourceEl = this.querySelector('.rb-source');
       if (sourceEl) {
         const src = this.data.source;
+        // A private universe has no repository to link to.
         const commitLink = src.commit
-          ? `<a href="${src.repo}/tree/${src.commit}" target="_blank" rel="noopener"><code>${src.commit.slice(0, 7)}</code></a>`
+          ? src.repo
+            ? `<a href="${src.repo}/tree/${src.commit}" target="_blank" rel="noopener"><code>${src.commit.slice(0, 7)}</code></a>`
+            : `<code>${src.commit.slice(0, 7)}</code>`
           : '';
-        sourceEl.innerHTML = `${this.data.records.length} records from <a href="${src.repo}" target="_blank" rel="noopener">${this.escapeHtml(src.name)}</a>${commitLink ? ` at ${commitLink}` : ''}, compiled by pinakes ${src.pinakes}. This page reads <a href="${this.dataset.recordsUrl}">records.json</a> and nothing else.`;
+        const name = src.repo
+          ? `<a href="${src.repo}" target="_blank" rel="noopener">${this.escapeHtml(src.name)}</a>`
+          : this.escapeHtml(src.name);
+        sourceEl.innerHTML = `${this.data.records.length} records from ${name}${commitLink ? ` at ${commitLink}` : ''}, compiled by pinakes ${src.pinakes}. This page reads <a href="${this.dataset.recordsUrl}">records.json</a> and nothing else.`;
       }
+
+      // The demo data holds only what the universe publishes, which has no
+      // items: a tab that could only say "none" is hidden.
+      const itemsTab = this.querySelector<HTMLElement>('[data-tab="items"]');
+      if (itemsTab) itemsTab.hidden = !this.data.records.some((r) => r.$type.endsWith('.item'));
 
       this.renderTabContent();
     }
