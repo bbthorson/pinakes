@@ -596,6 +596,26 @@ program
         }
     });
 });
+/**
+ * npm drops `.gitignore` from a published package, so the build ships the
+ * template's as `gitignore` (scripts/copy-template.mjs). Put the dot back, but
+ * only on files the template supplied: `init` may run in a folder that already
+ * holds the author's own files.
+ */
+function restoreGitignores(src, dest) {
+    for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+        const from = path.join(dest, entry.name);
+        if (entry.isDirectory())
+            restoreGitignores(path.join(src, entry.name), from);
+        else if (entry.name === 'gitignore') {
+            // An author's own .gitignore wins; the template's copy then goes.
+            if (fs.existsSync(path.join(dest, '.gitignore')))
+                fs.rmSync(from);
+            else
+                fs.renameSync(from, path.join(dest, '.gitignore'));
+        }
+    }
+}
 program
     .command('init')
     .description('Initialize a new universe directory from the Pinakes template')
@@ -603,20 +623,15 @@ program
     .action((directory) => {
     const dest = path.resolve(directory);
     try {
-        const src = path.join(path.dirname(fileURLToPath(import.meta.url)), 'template');
+        let src = path.join(path.dirname(fileURLToPath(import.meta.url)), 'template');
         if (!fs.existsSync(src)) {
             // Fallback for development if executed directly from src/ (not dist/)
-            const devSrc = path.resolve(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../template'));
-            if (fs.existsSync(devSrc)) {
-                fs.cpSync(devSrc, dest, { recursive: true });
-            }
-            else {
+            src = path.resolve(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../template'));
+            if (!fs.existsSync(src))
                 throw new Error('Template folder not found.');
-            }
         }
-        else {
-            fs.cpSync(src, dest, { recursive: true });
-        }
+        fs.cpSync(src, dest, { recursive: true });
+        restoreGitignores(src, dest);
         console.log(`\n🎉 Successfully initialized Pinakes universe at: ${dest}`);
         console.log('You can now run:');
         console.log('  pinakes lint');
