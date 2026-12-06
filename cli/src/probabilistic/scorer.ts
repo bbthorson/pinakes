@@ -118,6 +118,13 @@ function expectedScaleValue(probs: Record<string, number>): number | undefined {
  * - `{ result: { answers: [...] } }` (Workers AI envelope)
  * - `{ answers: [...] }` (direct Jev-API)
  * - `{ result: [...] }` or raw array `[...]`
+ *
+ * Fails closed: a question with no usable answer throws, naming it. This used
+ * to fill the gap with a uniform distribution, so a response in a shape the
+ * parser didn't know, or probabilities keyed `Yes` for an option `yes`, turned
+ * every move choice into a coin toss and every review escalation into noise,
+ * with nothing to say so. The tests' fake scorers all return the shape this
+ * expects, so only a loud failure can show a real response that doesn't.
  */
 export function parseClefResponse(payload: any, questions: DecisionQuestion[]): ScoredAnswer[] {
   const container = payload?.result ?? payload;
@@ -129,9 +136,13 @@ export function parseClefResponse(payload: any, questions: DecisionQuestion[]): 
         ? container.results
         : [];
 
-  return questions.map((q, idx) => {
+  const unusable: string[] = [];
+  const scored = questions.map((q, idx) => {
     const opts = optionsFor(q);
-    const hit = rawList.find((a) => a?.id === q.id) ?? rawList[idx];
+    // By position only when the answer carries no id: an answer with some
+    // other question's id must not be read as this one's.
+    const positional = rawList[idx];
+    const hit = rawList.find((a) => a?.id === q.id) ?? (positional && positional.id === undefined ? positional : undefined);
 
     let probs: Record<string, number> = {};
     if (hit && typeof hit.probabilities === 'object' && hit.probabilities !== null) {
@@ -149,10 +160,10 @@ export function parseClefResponse(payload: any, questions: DecisionQuestion[]): 
       opts.forEach((opt, i) => {
         probs[opt] = Number(hit.scores[i]) || 0;
       });
-    } else {
-      // Uniform fallback when an answer is missing
-      for (const opt of opts) probs[opt] = 1;
     }
+    // No answer, an unknown answer shape, or probabilities that name none of
+    // the options (they all read as 0): nothing here is the model's answer.
+    if (!Object.values(probs).some((v) => v > 0)) unusable.push(q.id);
 
     const normalized = normalizeProbs(probs);
     const expectedValue =
@@ -170,6 +181,14 @@ export function parseClefResponse(payload: any, questions: DecisionQuestion[]): 
       raw: hit,
     };
   });
+
+  if (unusable.length) {
+    throw new Error(
+      `Clef response has no usable answer for ${unusable.length} of ${questions.length} question(s): ${unusable.join(', ')}. ` +
+        `Response began: ${JSON.stringify(payload)?.slice(0, 300)}`
+    );
+  }
+  return scored;
 }
 
 /**

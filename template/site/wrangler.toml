@@ -1,0 +1,15 @@
+# Cloudflare Workers config: static assets only, no Worker script.
+#
+#   cd site && npm run build && npx wrangler deploy
+#
+# .github/workflows/rebuild-site.yml runs exactly that, on push and whenever a
+# chapter is due. Rename the Worker before the first deploy; the name is part
+# of its workers.dev address.
+name = "pinakes-reader-site"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./dist"
+# Serve the site's own 404 page for a missing path. The rebuild workflow also
+# relies on a missing chapter answering 404, not the home page with a 200.
+not_found_handling = "404-page"

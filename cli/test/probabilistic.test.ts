@@ -725,3 +725,58 @@ describe('6. Calibration harness & CLI end-to-end', () => {
     });
   });
 });
+
+describe('parseClefResponse fails closed', () => {
+  // Every fake scorer in these tests returns the shape the parser expects, so
+  // a real response it can't read could only ever show up as a silent uniform
+  // distribution. It must throw instead, naming the questions.
+  const questions = [
+    { id: 'move_choice', type: 'move-choice', prompt: 'Which move?', options: ['A', 'B', 'C'] },
+    { id: 'leak', type: 'binary', prompt: 'Does it reveal the secret?', options: ['yes', 'no'] },
+  ] as any[];
+
+  test('reads a well-formed response', () => {
+    const scored = pinakes.parseClefResponse(
+      { result: { answers: [
+        { id: 'move_choice', probabilities: { A: 0.7, B: 0.2, C: 0.1 } },
+        { id: 'leak', probabilities: { yes: 0.2, no: 0.8 } },
+      ] } },
+      questions,
+    );
+    assert.equal(scored[0].topLabel, 'A');
+    assert.ok(Math.abs(scored[1].probabilities.yes - 0.2) < 1e-9);
+  });
+
+  test('throws on a response in a shape it does not know', () => {
+    assert.throws(
+      () => pinakes.parseClefResponse({ result: { response: '{"A": 0.9}' } }, questions),
+      /no usable answer for 2 of 2 question\(s\): move_choice, leak/,
+    );
+  });
+
+  test('throws when the probabilities name none of the options', () => {
+    assert.throws(
+      () => pinakes.parseClefResponse(
+        { answers: [
+          { id: 'move_choice', probabilities: { A: 0.6, B: 0.3, C: 0.1 } },
+          { id: 'leak', probabilities: { Yes: 0.9, No: 0.1 } },
+        ] },
+        questions,
+      ),
+      /no usable answer for 1 of 2 question\(s\): leak/,
+    );
+  });
+
+  test("does not read another question's answer as this one's by position", () => {
+    assert.throws(
+      () => pinakes.parseClefResponse(
+        { answers: [
+          { id: 'move_choice', probabilities: { A: 0.6, B: 0.3, C: 0.1 } },
+          { id: 'something_else', probabilities: { yes: 0.9, no: 0.1 } },
+        ] },
+        questions,
+      ),
+      /: leak\./,
+    );
+  });
+});
