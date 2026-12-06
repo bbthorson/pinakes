@@ -1,6 +1,8 @@
-import { test, describe } from 'node:test';
+import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto';
 import worker from '../src/index.ts';
+import { LXM, resetDidKeyCache, verifyServiceAuth } from '../src/service-auth.ts';
 import type { Env, RepoSnapshot } from '../src/types.ts';
 
 function makeMockKV(): KVNamespace {
@@ -86,39 +88,216 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     AUTH_KV: makeMockKV(),
     GITHUB_REPO: 'bbthorson/demo',
     GITHUB_REF: 'main',
-    ALLOWED_GITHUB_USERS: 'bbthorson',
+    PINAKES_ALLOWED_DIDS: ALICE,
     MAX_DAILY_CLEF_CALLS: '2',
-    PINAKES_MCP_TOKEN: 'secret-bearer-token',
     ...overrides,
   };
 }
 
-describe('Pinakes Cloudflare Worker MCP', () => {
-  test('rejects unauthenticated requests with 401 and OAuth discovery header', async () => {
-    const env = makeEnv();
-    const res = await worker.fetch(
-      new Request('https://pinakes.example/mcp/scene', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
-      }),
-      env
-    );
+
+/* ---- service auth: real keys, real signatures, DID documents served by a stubbed fetch ---- */
+
+const ALICE = 'did:plc:aliceaaaaaaaaaaaaaaaaaaa';
+const MALLORY = 'did:plc:malloryaaaaaaaaaaaaaaaaa';
+const AUD = 'did:web:pinakes.example';
+const NOW = () => Math.floor(Date.now() / 1000);
+
+type Keypair = { did(): string; sign(msg: Uint8Array): Promise<Uint8Array>; jwtAlg: string };
+const keys = new Map<string, Keypair>();
+let fetchCalls: string[] = [];
+let fetchOverride: ((url: string) => Response | Promise<Response>) | null = null;
+const realFetch = globalThis.fetch;
+
+function b64url(bytes: Uint8Array | string): string {
+  const raw = typeof bytes === 'string' ? new TextEncoder().encode(bytes) : bytes;
+  return Buffer.from(raw).toString('base64url');
+}
+
+function didDoc(did: string, kp: Keypair) {
+  return {
+    id: did,
+    verificationMethod: [
+      { id: `${did}#atproto`, type: 'Multikey', controller: did, publicKeyMultibase: kp.did().slice('did:key:'.length) },
+    ],
+  };
+}
+
+/** Signs the way a PDS's getServiceAuth does. `signer` defaults to the DID's own key. */
+async function mint(
+  claims: Record<string, unknown>,
+  opts: { signer?: Keypair; alg?: string } = {}
+): Promise<string> {
+  const iss = String(claims.iss ?? ALICE);
+  const kp = opts.signer ?? keys.get(iss)!;
+  const header = b64url(JSON.stringify({ alg: opts.alg ?? kp.jwtAlg, typ: 'JWT' }));
+  const payload = b64url(
+    JSON.stringify({ iss, aud: AUD, lxm: LXM.scene, iat: NOW(), exp: NOW() + 60, ...claims })
+  );
+  const sig = await kp.sign(new TextEncoder().encode(`${header}.${payload}`));
+  return `${header}.${payload}.${b64url(sig)}`;
+}
+
+beforeEach(async () => {
+  resetDidKeyCache();
+  fetchCalls = [];
+  fetchOverride = null;
+  keys.set(ALICE, await P256Keypair.create());
+  keys.set(MALLORY, await Secp256k1Keypair.create());
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    fetchCalls.push(url);
+    if (fetchOverride) return fetchOverride(url);
+    const did = decodeURIComponent(url.replace('https://plc.directory/', ''));
+    const kp = keys.get(did);
+    return kp ? Response.json(didDoc(did, kp)) : new Response('not found', { status: 404 });
+  }) as typeof fetch;
+});
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+function call(path: '/mcp/scene' | '/mcp/author', token: string | null, body: unknown = { jsonrpc: '2.0', id: 1, method: 'tools/list' }) {
+  return new Request(`https://pinakes.example${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+}
+
+describe('service auth on the MCP endpoints', () => {
+  test('no credential is a 401 that asks for a bearer token', async () => {
+    const res = await worker.fetch(call('/mcp/scene', null), makeEnv());
     assert.equal(res.status, 401);
-    assert.match(res.headers.get('WWW-Authenticate') ?? '', /oauth-protected-resource/);
+    assert.equal(res.headers.get('WWW-Authenticate'), 'Bearer');
   });
 
+  test('a token from an allowed DID opens the endpoint it was minted for', async () => {
+    const res = await worker.fetch(call('/mcp/scene', await mint({})), makeEnv());
+    assert.equal(res.status, 200);
+    assert.deepEqual(fetchCalls, [`https://plc.directory/${ALICE}`]);
+  });
+
+  test('a Scene token does not open Author Mode', async () => {
+    const res = await worker.fetch(call('/mcp/author', await mint({ lxm: LXM.scene })), makeEnv());
+    assert.equal(res.status, 401);
+  });
+
+  test('a token with no lxm is refused', async () => {
+    const res = await worker.fetch(call('/mcp/scene', await mint({ lxm: undefined })), makeEnv());
+    assert.equal(res.status, 401);
+  });
+
+  test('a token for another service is refused', async () => {
+    const res = await worker.fetch(call('/mcp/scene', await mint({ aud: 'did:web:elsewhere.example' })), makeEnv());
+    assert.equal(res.status, 401);
+  });
+
+  test('PINAKES_SERVICE_DID sets the audience', async () => {
+    const env = makeEnv({ PINAKES_SERVICE_DID: 'did:web:pinakes.supperclubsecrets.com' });
+    assert.equal((await worker.fetch(call('/mcp/scene', await mint({})), env)).status, 401);
+    const ok = await mint({ aud: 'did:web:pinakes.supperclubsecrets.com' });
+    assert.equal((await worker.fetch(call('/mcp/scene', ok), env)).status, 200);
+  });
+
+  test('a token signed by any key but the DID’s own is refused', async () => {
+    const res = await worker.fetch(call('/mcp/scene', await mint({}, { signer: keys.get(MALLORY)! })), makeEnv());
+    assert.equal(res.status, 401);
+  });
+
+  test('a verified DID not on the allowlist is a 403', async () => {
+    const res = await worker.fetch(call('/mcp/scene', await mint({ iss: MALLORY })), makeEnv());
+    assert.equal(res.status, 403);
+  });
+
+  test('an empty allowlist refuses everyone', async () => {
+    const res = await worker.fetch(call('/mcp/scene', await mint({})), makeEnv({ PINAKES_ALLOWED_DIDS: '' }));
+    assert.equal(res.status, 403);
+  });
+
+  test('expired, over-long and future-dated tokens are refused', async () => {
+    const env = makeEnv();
+    for (const claims of [
+      { iat: NOW() - 200, exp: NOW() - 100 },
+      { iat: NOW(), exp: NOW() + 3600 },
+      { iat: undefined, exp: NOW() + 3600 },
+      { iat: NOW() + 600, exp: NOW() + 660 },
+    ]) {
+      assert.equal((await worker.fetch(call('/mcp/scene', await mint(claims)), env)).status, 401, JSON.stringify(claims));
+    }
+  });
+
+  test('alg none and HS256 are refused before any key is looked up', async () => {
+    for (const alg of ['none', 'HS256']) {
+      const res = await worker.fetch(call('/mcp/scene', await mint({}, { alg })), makeEnv());
+      assert.equal(res.status, 401);
+    }
+    assert.deepEqual(fetchCalls, []);
+  });
+});
+
+describe('verifyServiceAuth: resolving the caller’s key', () => {
+  const opts = { expectedAudience: AUD, expectedLxm: LXM.scene };
+
+  test('a DID document for another DID is not this one’s', async () => {
+    fetchOverride = () => Response.json(didDoc(MALLORY, keys.get(ALICE)!));
+    assert.deepEqual(await verifyServiceAuth(await mint({}), opts), { ok: false, reason: 'did-resolution-failed' });
+  });
+
+  test('a redirecting DID host is refused', async () => {
+    fetchOverride = () => new Response(null, { status: 302, headers: { Location: 'https://evil.example/' } });
+    assert.deepEqual(await verifyServiceAuth(await mint({}), opts), { ok: false, reason: 'did-resolution-failed' });
+  });
+
+  test('a did:web on a private or local host is never fetched', async () => {
+    for (const host of ['localhost', '127.0.0.1', '10.1.2.3', '169.254.169.254', 'printer.local']) {
+      const did = `did:web:${host}`;
+      keys.set(did, keys.get(ALICE)!);
+      const res = await verifyServiceAuth(await mint({ iss: did }), opts);
+      assert.deepEqual(res, { ok: false, reason: 'did-resolution-failed' }, host);
+    }
+    assert.deepEqual(fetchCalls, []);
+  });
+
+  test('a did:web with a path is refused', async () => {
+    const did = 'did:web:example.com:users:alice';
+    keys.set(did, keys.get(ALICE)!);
+    assert.deepEqual(await verifyServiceAuth(await mint({ iss: did }), opts), { ok: false, reason: 'did-resolution-failed' });
+  });
+
+  test('a document with no #atproto key is refused', async () => {
+    fetchOverride = () => Response.json({ id: ALICE, verificationMethod: [] });
+    assert.deepEqual(await verifyServiceAuth(await mint({}), opts), { ok: false, reason: 'no-atproto-key' });
+  });
+
+  test('a key resolved earlier is served while the DID host is down, for a day', async () => {
+    const token = await mint({ exp: NOW() + 60 });
+    assert.equal((await verifyServiceAuth(token, opts)).ok, true);
+    fetchOverride = () => {
+      throw new Error('down');
+    };
+    const later = NOW() + 2 * 3600;
+    const fresh = await mint({ iat: later, exp: later + 60 });
+    assert.equal((await verifyServiceAuth(fresh, { ...opts, nowSec: later })).ok, true);
+    const muchLater = NOW() + 25 * 3600;
+    resetDidKeyCache();
+    const stale = await mint({ iat: muchLater, exp: muchLater + 60 });
+    assert.deepEqual(await verifyServiceAuth(stale, { ...opts, nowSec: muchLater }), {
+      ok: false,
+      reason: 'did-resolution-failed',
+    });
+  });
+});
+
+describe('Pinakes Cloudflare Worker MCP', () => {
   test('/mcp/scene enforces firewall and /mcp/author exposes full suite + Workers AI Clef + daily quota', async () => {
     const env = makeEnv({ MAX_DAILY_CLEF_CALLS: '1' });
-    const authHeaders = {
-      Authorization: 'Bearer secret-bearer-token',
-      'Content-Type': 'application/json',
-    };
+    const sceneToken = await mint({ lxm: LXM.scene });
+    const authorToken = await mint({ lxm: LXM.author });
 
     const sceneList = await worker.fetch(
       new Request('https://pinakes.example/mcp/scene', {
         method: 'POST',
-        headers: authHeaders,
+        headers: { Authorization: `Bearer ${sceneToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
       }),
       env
@@ -134,7 +313,7 @@ describe('Pinakes Cloudflare Worker MCP', () => {
     const pre1 = await worker.fetch(
       new Request('https://pinakes.example/mcp/author', {
         method: 'POST',
-        headers: authHeaders,
+        headers: { Authorization: `Bearer ${authorToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 2,
@@ -152,7 +331,7 @@ describe('Pinakes Cloudflare Worker MCP', () => {
     const pre2 = await worker.fetch(
       new Request('https://pinakes.example/mcp/author', {
         method: 'POST',
-        headers: authHeaders,
+        headers: { Authorization: `Bearer ${authorToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 3,
