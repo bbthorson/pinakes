@@ -6,7 +6,8 @@
  *
  * The JWT is signed by your atproto account's PDS (com.atproto.server.getServiceAuth),
  * with the key in your DID document, so there is no key to manage: just an app
- * password. The Worker lets it in if your DID is on its PINAKES_ALLOWED_DIDS.
+ * password. The Worker lets it in if your DID is on its PINAKES_AUTHOR_DIDS (or,
+ * for /mcp/scene only, PINAKES_SCENE_DIDS).
  *
  * Made for Claude Code's `headersHelper`, which runs it on connect and again
  * whenever the Worker answers 401, so a token running out mid-session is

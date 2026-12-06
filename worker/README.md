@@ -6,7 +6,7 @@ A Cloudflare Worker that exposes Pinakes over **Streamable HTTP MCP** with:
   - `POST /mcp/author` — Full Author-Mode suite (`pinakes_lint`, `pinakes_prose_check`, `pinakes_first_appearances`, `pinakes_review_slice`, `pinakes_review_prepass`, `pinakes_sync`).
 - **GitHub as source of truth + R2 read cache** (`pinakes_sync` or `POST /webhook/github`).
 - **Native Workers AI Clef binding** (`@cf/cloudflare/clef` & `@cf/cloudflare/clef-flash`) with a daily KV quota cap (`MAX_DAILY_CLEF_CALLS`).
-- **DID auth, fail-closed:** every call carries an AT Protocol service-auth JWT, signed by the caller's own atproto key, from a DID on `PINAKES_ALLOWED_DIDS`. See [Auth](#auth).
+- **DID auth, fail-closed:** every call carries an AT Protocol service-auth JWT, signed by the caller's own atproto key, from a DID allowed on that endpoint: `PINAKES_AUTHOR_DIDS` for both, `PINAKES_SCENE_DIDS` for Scene only. See [Auth](#auth).
 
 ## Auth
 
@@ -15,7 +15,7 @@ there is no OAuth flow and no shared secret. A caller proves it is a DID:
 
 | Claim | Must be |
 | :--- | :--- |
-| `iss` | A DID on `PINAKES_ALLOWED_DIDS` (did:plc, or did:web on a public host) |
+| `iss` | For `/mcp/author`, a DID on `PINAKES_AUTHOR_DIDS`; for `/mcp/scene`, on that or `PINAKES_SCENE_DIDS` (did:plc, or did:web on a public host) |
 | `aud` | This Worker's DID: `PINAKES_SERVICE_DID`, or `did:web:<the host called>` |
 | `lxm` | `io.github.bbthorson.pinakes.mcp.scene` for `/mcp/scene`, `io.github.bbthorson.pinakes.mcp.author` for `/mcp/author` |
 | `exp` | In the future, at most 10 minutes after `iat` |
@@ -23,13 +23,21 @@ there is no OAuth flow and no shared secret. A caller proves it is a DID:
 
 sent as `Authorization: Bearer <jwt>`. The signature is checked before any claim
 is believed. A bad or missing token is a 401; a valid token from a DID not on
-the list is a 403. The Worker caches each caller's key (in memory and `AUTH_KV`)
+the endpoint's list is a 403. The Worker caches each caller's key (in memory and `AUTH_KV`)
 for an hour, and serves it for up to a day while the caller's DID host is down.
 
 This is the scheme antiphony uses for its callers. A caller needs no key of its
 own: its PDS holds the `#atproto` key and signs a token on request
 (`com.atproto.server.getServiceAuth`), with an app password. A Scene token can't
 open Author Mode, because `lxm` names the endpoint.
+
+The `lxm` check stops a Scene token being replayed on Author Mode, but it can't
+stop a caller asking its PDS for an Author token, so the allowlists are per
+endpoint. Author Mode serves the whole canon, held secrets included; put only
+the author's own DIDs on `PINAKES_AUTHOR_DIDS`, and anything that answers
+readers on `PINAKES_SCENE_DIDS`. `PINAKES_ALLOWED_DIDS`, the single list this
+replaced, is no longer read: while it is set, every call gets a 500 and the log
+says to move its DIDs.
 
 ### From Claude Code (or any agent with a header hook)
 
@@ -58,7 +66,7 @@ environment. It caches tokens and the login session in `~/.cache/pinakes/`
 
 The same call: log in as the bot's account, ask its PDS for
 `getServiceAuth?aud=<worker DID>&lxm=<endpoint lxm>&exp=<now + up to 600>`, and
-send the token. Put the bot's DID on `PINAKES_ALLOWED_DIDS`.
+send the token to `/mcp/scene`. Put the bot's DID on `PINAKES_SCENE_DIDS`, never `PINAKES_AUTHOR_DIDS`.
 
 ## Setup & Deploy
 
@@ -67,7 +75,7 @@ send the token. Put the bot's DID on `PINAKES_ALLOWED_DIDS`.
    npx wrangler r2 bucket create pinakes-snapshots
    npx wrangler kv namespace create AUTH_KV
    ```
-   Put the returned KV namespace `id`, your `GITHUB_REPO` and `PINAKES_ALLOWED_DIDS` into `wrangler.toml`.
+   Put the returned KV namespace `id`, your `GITHUB_REPO`, `PINAKES_AUTHOR_DIDS` and `PINAKES_SCENE_DIDS` into `wrangler.toml`.
 
 2. Set secrets:
    ```sh

@@ -18,9 +18,11 @@ id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
 # Default GitHub repo (`owner/repo`) and branch when not passed per request.
 GITHUB_REPO = "owner/your-universe-repo"
 GITHUB_REF = "main"
-# Comma-separated DIDs allowed to call /mcp/scene and /mcp/author, with an AT
-# Protocol service-auth JWT (README "Auth"). Fails closed if empty.
-PINAKES_ALLOWED_DIDS = ""
+# Comma-separated DIDs that may call, with an AT Protocol service-auth JWT
+# (README "Auth"). Author DIDs may call /mcp/author and /mcp/scene; Scene DIDs,
+# such as a bot that answers readers, only /mcp/scene. Both empty refuses all.
+PINAKES_AUTHOR_DIDS = ""
+PINAKES_SCENE_DIDS = ""
 # This Worker's DID, the `aud` tokens must name. Leave unset to use
 # did:web:<the host it's called at>, which is what the header helper assumes.
 # PINAKES_SERVICE_DID = "did:web:pinakes.example.com"
