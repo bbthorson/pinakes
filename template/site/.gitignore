@@ -1,3 +1,7 @@
 dist/
 .astro/
 node_modules/
+# Wrangler's local state, and local secrets. Never commit.
+.wrangler/
+.env
+.env.*
