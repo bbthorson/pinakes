@@ -20,19 +20,25 @@ what it deliberately leaves alone.
 ## The worked example
 
 Every example in these guides is taken from
-[**Supper Club Secrets**](https://github.com/bbthorson/supper_club_secrets), a
+[**Supper Club Secrets**](https://supperclubsecrets.com), a
 six-book cozy-mystery series and the universe Pinakes was built against. Book 1,
 *The Case of the Missing Hot Sauce*, is 25 chapters across four meals, and
-compiles to 149 records:
+compiles to 302 records, plus 28 series records that every book shares:
 
 ```
+   69 records -> records/book1/character_posts.json
    25 records -> records/book1/scenes.json
    97 records -> records/book1/character_state_events.json
+   96 records -> records/book1/character_affect_events.json
     3 records -> records/book1/custody_events.json
+   12 records -> records/book1/character_stretches.json
    14 records -> records/series/places.json
    13 records -> records/series/character_profiles.json
     1 records -> records/series/items.json
 ```
+
+Book 2, *The Case of the Condemned Cheese*, compiles alongside it into
+`records/book2/`.
 
 Its NSID root is `com.supperclubsecrets`, so its scene records are
 `com.supperclubsecrets.scene` and its Lexicon documents land in

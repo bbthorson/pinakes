@@ -56,3 +56,53 @@ test("init leaves an existing .gitignore of the author's alone", () => {
     fs.rmSync(dest, { recursive: true, force: true });
   }
 });
+
+/**
+ * init used to `cpSync` the template over the destination, replacing every file
+ * of the same name: run in an existing universe, it overwrote the author's
+ * pinakes.yaml, registry and README with blank ones and reported success.
+ */
+test("init refuses to replace the author's files, and writes nothing", () => {
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pinakes-init-'));
+  try {
+    fs.writeFileSync(path.join(dest, 'pinakes.yaml'), 'mine: true\n');
+    fs.writeFileSync(path.join(dest, 'README.md'), '# My universe\n');
+    const res = spawnSync(process.execPath, [path.join(DIST, 'cli.js'), 'init', dest], { encoding: 'utf-8' });
+    assert.equal(res.status, 1, `${res.stdout}${res.stderr}`);
+    assert.match(res.stderr, /pinakes\.yaml/);
+    assert.match(res.stderr, /README\.md/);
+    assert.equal(fs.readFileSync(path.join(dest, 'pinakes.yaml'), 'utf8'), 'mine: true\n');
+    assert.equal(fs.readFileSync(path.join(dest, 'README.md'), 'utf8'), '# My universe\n');
+    assert.deepEqual(fs.readdirSync(dest).sort(), ['README.md', 'pinakes.yaml'], 'init wrote part of the template');
+  } finally {
+    fs.rmSync(dest, { recursive: true, force: true });
+  }
+});
+
+test('a second init in the same universe changes nothing', () => {
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pinakes-init-'));
+  try {
+    const cli = path.join(DIST, 'cli.js');
+    assert.equal(spawnSync(process.execPath, [cli, 'init', dest]).status, 0);
+    const registry = path.join(dest, 'codex/entities.yaml');
+    fs.writeFileSync(registry, 'characters: []\n# edited\n');
+    const again = spawnSync(process.execPath, [cli, 'init', dest], { encoding: 'utf-8' });
+    assert.equal(again.status, 1, again.stdout);
+    assert.equal(fs.readFileSync(registry, 'utf8'), 'characters: []\n# edited\n');
+  } finally {
+    fs.rmSync(dest, { recursive: true, force: true });
+  }
+});
+
+test('a file where the template needs a folder is a conflict, not a half-written universe', () => {
+  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pinakes-init-'));
+  try {
+    fs.writeFileSync(path.join(dest, 'codex'), 'not a folder\n');
+    const res = spawnSync(process.execPath, [path.join(DIST, 'cli.js'), 'init', dest], { encoding: 'utf-8' });
+    assert.equal(res.status, 1, `${res.stdout}${res.stderr}`);
+    assert.match(res.stderr, /^\s+codex$/m);
+    assert.deepEqual(fs.readdirSync(dest), ['codex']);
+  } finally {
+    fs.rmSync(dest, { recursive: true, force: true });
+  }
+});

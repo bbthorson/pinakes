@@ -42,4 +42,26 @@ Every function also takes a root path in place of an opened universe.
   `held`). See
   [Affect](/pinakes/affect-simulation/).
 
+## Everything else the CLI does
+
+Each command has its function, taking the same universe (or root path) first:
+
+| Function | Command | Returns |
+| --- | --- | --- |
+| `firstAppearances(universe)` | — | The first-appearance ledger `compile` writes to `records/series/entity_first_appearances.json` |
+| `briefBundles(universe, request)` | [`brief`](/pinakes/commands/brief/) | One prompt bundle per character, firewall enforced |
+| `sampleBrief(universe, brief, options)` / `sampleBriefs(...)` | [`sample`](/pinakes/commands/sample/) | The winning move and its roll log; async, since a scorer may be called |
+| `composeNarrator(universe, options)` | [`compose`](/pinakes/commands/compose/) | The POV-locked narrator handoff |
+| `sceneRun(universe, briefs, options)` | [`scene-run`](/pinakes/commands/scene-run/) | Both of the above in one call |
+| `reviewSlices(universe, options)` / `reviewPrepass(universe, options)` | [`review`](/pinakes/commands/review/) | The six lenses' slices, or the pre-pass report (async) |
+| `renumber(universe, options)` | [`renumber`](/pinakes/commands/renumber/) | The renames and the stale references; writes unless `dryRun` |
+
+## A universe in memory
+
+`openMemoryUniverse(files)` opens a universe from a `{ relativePath: contents }`
+map, with no file system: the hosted [MCP Worker](/pinakes/mcp-and-cloudflare/)
+opens a GitHub snapshot this way. `MemoryFS` and `nodeFS` are the two
+implementations of `UniverseFS` underneath, and `PinakesMcpServer` is the MCP
+server both `pinakes mcp` and the Worker run.
+
 The package is ESM-only and ships TypeScript types.

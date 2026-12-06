@@ -1,29 +1,21 @@
 /**
- * Authentication and usage protection for the hosted Pinakes Cloudflare Worker.
+ * Authentication for the hosted Pinakes Worker.
  *
- * Supports two fail-closed auth paths:
- * 1. Static Bearer token (`PINAKES_MCP_TOKEN`) for personal scripts / CLI.
- * 2. OAuth 2.1 + PKCE backed by GitHub OAuth + strict `ALLOWED_GITHUB_USERS`
- *    allowlist for remote web MCP clients (Claude.ai, etc.).
+ * One way in: an AT Protocol service-auth JWT (service-auth.ts) from a DID on
+ * `PINAKES_ALLOWED_DIDS`, for this deployment (`aud`) and this endpoint
+ * (`lxm`). The callers are agents and services (a coding agent through
+ * scripts/service-auth-header.mjs, later a bot), never a browser, so there is
+ * no OAuth flow and no static token. Fails closed: no allowlist, no audience,
+ * or an unresolvable key is a refusal.
  *
  * Also verifies GitHub webhook HMAC-SHA256 signatures.
  */
+import { LXM, verifyServiceAuth } from './service-auth.ts';
 import type { AuthSession, Env } from './types.ts';
+import type { McpMode } from '@bbthorson/pinakes';
 
 function toHex(buf: ArrayBuffer): string {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-function base64UrlEncode(bytes: Uint8Array): string {
-  let bin = '';
-  for (const b of bytes) bin += String.fromCharCode(b);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
-export function randomToken(bytes = 32): string {
-  const buf = new Uint8Array(bytes);
-  crypto.getRandomValues(buf);
-  return base64UrlEncode(buf);
 }
 
 /** Constant-time string equality using SHA-256 digests. */
@@ -40,52 +32,57 @@ export async function timingSafeEqual(a: string, b: string): Promise<boolean> {
   return diff === 0 && a.length === b.length;
 }
 
-export function allowedGithubUsers(env: Env): Set<string> {
+/** `PINAKES_ALLOWED_DIDS`: comma-separated DIDs that may call. Empty refuses all. */
+export function allowedDids(env: Env): Set<string> {
   return new Set(
-    (env.ALLOWED_GITHUB_USERS ?? '')
+    (env.PINAKES_ALLOWED_DIDS ?? '')
       .split(',')
-      .map((s) => s.trim().toLowerCase())
+      .map((s) => s.trim())
       .filter(Boolean)
   );
 }
 
 /**
- * Authenticates an incoming MCP request. Returns `null` if unauthorized.
+ * This deployment's DID, the only `aud` a token may carry: `PINAKES_SERVICE_DID`,
+ * or `did:web:` of the host the request came to. A caller derives it the same
+ * way (service-auth-header.mjs), so the two agree without either being told.
  */
-export async function authenticateRequest(request: Request, env: Env): Promise<AuthSession | null> {
-  const auth = request.headers.get('Authorization') ?? '';
-  const m = auth.match(/^Bearer\s+(.+)$/i);
-  if (!m) return null;
-  const token = m[1].trim();
-  if (!token) return null;
-
-  // 1. Static personal Bearer token
-  if (env.PINAKES_MCP_TOKEN && (await timingSafeEqual(token, env.PINAKES_MCP_TOKEN))) {
-    return { subject: 'bearer-owner', method: 'bearer', githubToken: env.GITHUB_TOKEN };
-  }
-
-  // 2. OAuth session token stored in KV
-  if (env.AUTH_KV) {
-    const raw = await env.AUTH_KV.get(`session:${token}`);
-    if (raw) {
-      const parsed = JSON.parse(raw) as AuthSession;
-      const allow = allowedGithubUsers(env);
-      if (allow.size > 0 && allow.has(parsed.subject.toLowerCase())) {
-        return parsed;
-      }
-    }
-  }
-
-  return null;
+export function serviceDid(request: Request, env: Env): string {
+  return env.PINAKES_SERVICE_DID?.trim() || `did:web:${new URL(request.url).hostname}`;
 }
 
-export function unauthorizedResponse(request: Request): Response {
-  const origin = new URL(request.url).origin;
-  return new Response(JSON.stringify({ error: 'unauthorized' }), {
-    status: 401,
+export type AuthOutcome =
+  | { ok: true; session: AuthSession }
+  | { ok: false; status: 401 | 403; error: string };
+
+/** Authenticates a request to an MCP endpoint. */
+export async function authenticateRequest(request: Request, env: Env, mode: McpMode): Promise<AuthOutcome> {
+  const m = (request.headers.get('Authorization') ?? '').match(/^Bearer\s+(\S+)\s*$/i);
+  if (!m) return { ok: false, status: 401, error: 'authentication_required' };
+
+  const result = await verifyServiceAuth(m[1], {
+    expectedAudience: serviceDid(request, env),
+    expectedLxm: LXM[mode],
+    kv: env.AUTH_KV,
+  });
+  if (!result.ok) {
+    // The caller gets one answer; the reason is for whoever reads the logs.
+    console.warn('[auth] rejected service-auth JWT:', result.reason);
+    return { ok: false, status: 401, error: 'invalid_token' };
+  }
+  // Checked after the signature, so the DID is the caller's, not a claim.
+  if (!allowedDids(env).has(result.iss)) {
+    return { ok: false, status: 403, error: 'did_not_allowed' };
+  }
+  return { ok: true, session: { subject: result.iss } };
+}
+
+export function authErrorResponse(outcome: { status: 401 | 403; error: string }): Response {
+  return new Response(JSON.stringify({ error: outcome.error }), {
+    status: outcome.status,
     headers: {
       'Content-Type': 'application/json',
-      'WWW-Authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"`,
+      ...(outcome.status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {}),
     },
   });
 }
@@ -108,10 +105,4 @@ export async function verifyGithubWebhook(
   const sig = await crypto.subtle.sign('HMAC', key, enc.encode(bodyText));
   const expected = `sha256=${toHex(sig)}`;
   return timingSafeEqual(expected, signatureHeader);
-}
-
-/** Computes PKCE S256 code_challenge from code_verifier. */
-export async function pkceS256(verifier: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-  return base64UrlEncode(new Uint8Array(digest));
 }

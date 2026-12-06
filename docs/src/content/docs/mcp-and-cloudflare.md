@@ -1,6 +1,6 @@
 ---
 title: MCP & Cloudflare Workers
-description: Run Pinakes as a local stdio MCP server or a hosted Cloudflare Worker with GitHub + R2 caching, OAuth 2.1 allowlist auth, and native Workers AI Clef.
+description: Run Pinakes as a local stdio MCP server or a hosted Cloudflare Worker with GitHub + R2 caching, AT Protocol DID auth, and native Workers AI Clef.
 ---
 
 Pinakes ships a shared **Model Context Protocol (MCP)** tool registry that enforces the Scene-Mode information firewall at the protocol boundary and runs identically over local stdio or hosted Cloudflare Workers.
@@ -21,10 +21,10 @@ pinakes mcp --mode author --root /path/to/universe
 
 ## Hosted Cloudflare Worker (`worker/`)
 
-For remote web clients (such as Claude.ai), the `worker/` package deploys the same MCP registry on Cloudflare Workers:
+For agents and services that aren't on the author's machine, the `worker/` package deploys the same MCP registry on Cloudflare Workers:
 
 - **GitHub as source of truth + R2 read cache:** Universe `.md`/`.yaml` files are synced from GitHub into R2 via `pinakes_sync` or `POST /webhook/github` (HMAC-SHA256 verified) and hydrated into `MemoryFS` (`openMemoryUniverse`) on every request.
 - **Native Workers AI Clef binding:** Calls `env.AI.run('@cf/cloudflare/clef', ...)` and `@cf/cloudflare/clef-flash` directly with a daily KV call cap (`MAX_DAILY_CLEF_CALLS`).
-- **Fail-closed auth:** Supports GitHub OAuth 2.1 + PKCE gated by an explicit `ALLOWED_GITHUB_USERS` allowlist, plus an optional static Bearer token (`PINAKES_MCP_TOKEN`) for personal scripts.
+- **DID auth, fail-closed:** Every call carries an AT Protocol service-auth JWT signed by the caller's `#atproto` key, from a DID on `PINAKES_ALLOWED_DIDS`, for this Worker (`aud`) and this endpoint (`lxm`), so a Scene token can't open Author Mode. A caller's PDS signs one on request; `worker/scripts/service-auth-header.mjs` does that for Claude Code's `headersHelper`. There is no OAuth flow, so Claude.ai's web connector can't connect.
 
 See `worker/README.md` for `wrangler` setup and deployment steps.
