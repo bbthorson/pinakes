@@ -206,16 +206,22 @@ export declare const ConfigSchema: z.ZodObject<{
          * because a rate nobody chose would be a number that looks like data.
          * `discontinuity` is the distance (scaled units) past which a declaration
          * that disagrees with the replay is reported; unset, it is not checked.
+         * `arousalHold` slows decay while arousal is above the character's
+         * baseline (`decayFactor` in compiler/affect.ts); absent or 0 is off, for
+         * the same reason the half-life has no default.
          */
         dynamics: z.ZodOptional<z.ZodObject<{
             halfLifeDays: z.ZodNumber;
             discontinuity: z.ZodOptional<z.ZodNumber>;
+            arousalHold: z.ZodOptional<z.ZodNumber>;
         }, "strip", z.ZodTypeAny, {
             halfLifeDays: number;
             discontinuity?: number | undefined;
+            arousalHold?: number | undefined;
         }, {
             halfLifeDays: number;
             discontinuity?: number | undefined;
+            arousalHold?: number | undefined;
         }>>;
     }, "strip", z.ZodTypeAny, {
         labels: Record<string, {
@@ -235,6 +241,7 @@ export declare const ConfigSchema: z.ZodObject<{
         dynamics?: {
             halfLifeDays: number;
             discontinuity?: number | undefined;
+            arousalHold?: number | undefined;
         } | undefined;
     }, {
         labels?: Record<string, {
@@ -254,6 +261,7 @@ export declare const ConfigSchema: z.ZodObject<{
         dynamics?: {
             halfLifeDays: number;
             discontinuity?: number | undefined;
+            arousalHold?: number | undefined;
         } | undefined;
     }>>, {
         labels: Record<string, {
@@ -273,6 +281,7 @@ export declare const ConfigSchema: z.ZodObject<{
         dynamics?: {
             halfLifeDays: number;
             discontinuity?: number | undefined;
+            arousalHold?: number | undefined;
         } | undefined;
     }, {
         labels?: Record<string, {
@@ -292,6 +301,7 @@ export declare const ConfigSchema: z.ZodObject<{
         dynamics?: {
             halfLifeDays: number;
             discontinuity?: number | undefined;
+            arousalHold?: number | undefined;
         } | undefined;
     } | undefined>;
     /**
@@ -879,6 +889,7 @@ export declare const ConfigSchema: z.ZodObject<{
         dynamics?: {
             halfLifeDays: number;
             discontinuity?: number | undefined;
+            arousalHold?: number | undefined;
         } | undefined;
     };
     context: {
@@ -1026,6 +1037,7 @@ export declare const ConfigSchema: z.ZodObject<{
         dynamics?: {
             halfLifeDays: number;
             discontinuity?: number | undefined;
+            arousalHold?: number | undefined;
         } | undefined;
     } | undefined;
     context?: {

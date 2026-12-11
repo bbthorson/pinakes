@@ -162,6 +162,7 @@ affect:
   dynamics:
     halfLifeDays: 4        # required: turns dynamics on
     discontinuity: 60      # optional: turns on the continuity check
+    arousalHold: 1         # optional: keyed-up states fade more slowly
 ```
 
 Each character's temperament goes in their codex frontmatter:
@@ -178,6 +179,43 @@ positive number, or a baseline that is not one resolvable label or triple, is
 `affect-malformed`, and that character is not replayed at all. These fields
 are checked even with dynamics off, so a bad value fails when it is written.
 
+### Holding keyed-up states longer: `arousalHold`
+
+With one fixed rate, a character in the middle of a crisis settles exactly as
+fast as one who is mildly pleased, and a week between scenes leaves little of
+the crisis. `arousalHold` slows decay while the character's arousal is above
+**their own baseline**:
+
+```
+half-life = halfLifeDays × affectHalfLifeScale × (1 + arousalHold × max(0, arousal − baseline arousal))
+```
+
+with arousal in [−1, 1]. At `arousalHold: 1` and a half-life of 3 days, a
+state 0.85 above the baseline keeps 35% of its distance after a week instead
+of 20%.
+
+- **It is measured from the baseline, not from zero.** A character at rest
+  decays exactly as before, whatever their resting arousal. On an absolute
+  scale everyone with a keyed-up temperament would hold their calm states
+  longer too, and a low-arousal character's agitation would get no hold.
+- **Only arousal counts.** A heavy but quiet state, such as grief below the
+  baseline's arousal, decays at the normal rate.
+- **It is solved exactly.** The hold weakens as arousal falls, so the rate
+  isn't read once from the starting state: the decay over each gap is the
+  closed-form solution, with no step size to choose.
+- **Absent or `0` is off.** A negative value is a config error.
+
+`context` shows the hold, and each gap it lengthened, as the single half-life
+that gap ran at:
+
+```
+DECAY: half-life 3 days toward baseline, longer while arousal is above it (arousalHold 1)
+HELD: 2026-11-15 → 2026-11-22 (7 days) at half-life 4.6 days
+```
+
+`affect-discontinuity` replays with the same hold, so turning it on can change
+which declarations warn.
+
 ### How the state is computed
 
 For a character on a date:
@@ -191,7 +229,8 @@ For a character on a date:
    running on the date has not happened yet.
 3. **Between events**, the state relaxes toward the baseline:
    `x = b + (x₀ − b) · 0.5^(days / halfLife)`, counting whole days from each
-   chapter's last date. With no `affectBaseline`, nothing decays: the state
+   chapter's last date (with `arousalHold`, the half-life over each gap is the
+   held one above). With no `affectBaseline`, nothing decays: the state
    holds, and the block says `not decaying: no baseline`.
 4. **Classify** the result into a basin, as for a stretch.
 

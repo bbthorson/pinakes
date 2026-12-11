@@ -69,6 +69,18 @@ export function affectAnchors(records, NS, subject) {
         .sort((a, b) => String(a.asOf).localeCompare(String(b.asOf)));
 }
 /**
+ * The rates a character's replay runs at. `context` and the
+ * `affect-discontinuity` check both use this, so the state a drafter is shown
+ * and the one the lint compares declarations against can't decay differently.
+ */
+function replayRates(traits, dynamics) {
+    return {
+        baseline: traits.baseline,
+        halfLifeDays: dynamics.halfLifeDays * traits.halfLifeScale,
+        ...(dynamics.arousalHold ? { arousalHold: dynamics.arousalHold } : {}),
+    };
+}
+/**
  * A character's affect on `asOf`, from compiled records.
  *
  * With `affect.dynamics` unset it is the latest approved stretch's declared
@@ -106,8 +118,8 @@ export function computeAffectState(projectRoot, config, registry, engine, record
     const { traits, problems } = readAffectTraits(projectRoot, registry.getEntity(subject)?.sourceFile, engine, vocab);
     if (!traits)
         return { problems };
-    const rates = { baseline: traits.baseline, halfLifeDays: dynamics.halfLifeDays * traits.halfLifeScale };
-    const { vad, steps } = replayAffect(unscale(anchor.coordinates), anchor.asOf, replayEvents(records, NS, subject), asOf, rates);
+    const rates = replayRates(traits, dynamics);
+    const { vad, steps, gaps } = replayAffect(unscale(anchor.coordinates), anchor.asOf, replayEvents(records, NS, subject), asOf, rates);
     return {
         problems: [],
         state: {
@@ -118,6 +130,7 @@ export function computeAffectState(projectRoot, config, registry, engine, record
             anchor: { id: anchor.id, asOf: anchor.asOf },
             events: steps.map((s) => ({ id: s.event.id, end: s.event.end })),
             halfLifeDays: traits.baseline ? rates.halfLifeDays : undefined,
+            ...(traits.baseline && rates.arousalHold ? { arousalHold: rates.arousalHold, gaps } : {}),
         },
     };
 }
@@ -189,7 +202,7 @@ export function discontinuityFindings(projectRoot, config, registry, engine, rec
         const { traits } = readAffectTraits(projectRoot, registry.getEntity(subject)?.sourceFile, engine, vocab);
         if (!traits)
             continue;
-        const rates = { baseline: traits.baseline, halfLifeDays: dynamics.halfLifeDays * traits.halfLifeScale };
+        const rates = replayRates(traits, dynamics);
         const events = replayEvents(records, NS, subject);
         const fmt = (v) => {
             const s = scaleVad(v);

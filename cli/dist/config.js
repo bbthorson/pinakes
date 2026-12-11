@@ -49,11 +49,15 @@ const AffectSchema = z
      * because a rate nobody chose would be a number that looks like data.
      * `discontinuity` is the distance (scaled units) past which a declaration
      * that disagrees with the replay is reported; unset, it is not checked.
+     * `arousalHold` slows decay while arousal is above the character's
+     * baseline (`decayFactor` in compiler/affect.ts); absent or 0 is off, for
+     * the same reason the half-life has no default.
      */
     dynamics: z
         .object({
         halfLifeDays: z.number().positive(),
         discontinuity: z.number().positive().optional(),
+        arousalHold: z.number().nonnegative().optional(),
     })
         .optional(),
 })

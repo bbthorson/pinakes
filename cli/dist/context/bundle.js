@@ -328,8 +328,16 @@ export function buildContext(root, config, registry, engine, records, characterN
                 for (const e of state.events)
                     trace.push(`EVENT: ${e.id} (ended ${e.end}, ${daysBetween(e.end, asOf)} days before)`);
                 trace.push(state.mode === 'replayed'
-                    ? `DECAY: half-life ${state.halfLifeDays} days toward baseline`
+                    ? `DECAY: half-life ${state.halfLifeDays} days toward baseline` +
+                        (state.arousalHold ? `, longer while arousal is above it (arousalHold ${state.arousalHold})` : '')
                     : 'DECAY: not decaying: no baseline');
+                // Only the gaps arousal actually held: the rest ran at the half-life
+                // just printed, and listing them would bury the ones that didn't.
+                for (const g of state.gaps ?? []) {
+                    if (g.halfLifeDays - (state.halfLifeDays ?? 0) < 0.05)
+                        continue;
+                    trace.push(`HELD: ${g.from} → ${g.to} (${g.days} day${g.days === 1 ? '' : 's'}) at half-life ${g.halfLifeDays.toFixed(1)} days`);
+                }
             }
             affect = {
                 snapshot: records.find((r) => r.id === state.anchor.id),
