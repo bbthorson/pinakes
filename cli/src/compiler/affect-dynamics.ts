@@ -22,6 +22,7 @@ import {
   resolveAffectLabel,
   scaleVad,
   type ReplayEvent,
+  type ReplayGap,
   type ReplayRates,
   type ScaledVad,
   type VadVector,
@@ -108,6 +109,22 @@ export function affectAnchors(records: any[], NS: string, subject: string): any[
     .sort((a, b) => String(a.asOf).localeCompare(String(b.asOf)));
 }
 
+/**
+ * The rates a character's replay runs at. `context` and the
+ * `affect-discontinuity` check both use this, so the state a drafter is shown
+ * and the one the lint compares declarations against can't decay differently.
+ */
+function replayRates(
+  traits: { baseline?: VadVector; halfLifeScale: number },
+  dynamics: { halfLifeDays: number; arousalHold?: number }
+): ReplayRates {
+  return {
+    baseline: traits.baseline,
+    halfLifeDays: dynamics.halfLifeDays * traits.halfLifeScale,
+    ...(dynamics.arousalHold ? { arousalHold: dynamics.arousalHold } : {}),
+  };
+}
+
 export interface AffectState {
   asOf: string;
   /**
@@ -123,6 +140,10 @@ export interface AffectState {
   /** Events applied, oldest first. */
   events: { id: string; end: string }[];
   halfLifeDays?: number;
+  /** Set when `affect.dynamics.arousalHold` is on. */
+  arousalHold?: number;
+  /** Each stretch of decay and the half-life it ran at, oldest first. */
+  gaps?: ReplayGap[];
 }
 
 export interface AffectStateResult {
@@ -178,8 +199,8 @@ export function computeAffectState(
   const { traits, problems } = readAffectTraits(projectRoot, registry.getEntity(subject)?.sourceFile, engine, vocab);
   if (!traits) return { problems };
 
-  const rates: ReplayRates = { baseline: traits.baseline, halfLifeDays: dynamics.halfLifeDays * traits.halfLifeScale };
-  const { vad, steps } = replayAffect(unscale(anchor.coordinates), anchor.asOf, replayEvents(records, NS, subject), asOf, rates);
+  const rates = replayRates(traits, dynamics);
+  const { vad, steps, gaps } = replayAffect(unscale(anchor.coordinates), anchor.asOf, replayEvents(records, NS, subject), asOf, rates);
   return {
     problems: [],
     state: {
@@ -190,6 +211,7 @@ export function computeAffectState(
       anchor: { id: anchor.id, asOf: anchor.asOf },
       events: steps.map((s) => ({ id: s.event.id, end: s.event.end })),
       halfLifeDays: traits.baseline ? rates.halfLifeDays : undefined,
+      ...(traits.baseline && rates.arousalHold ? { arousalHold: rates.arousalHold, gaps } : {}),
     },
   };
 }
@@ -269,7 +291,7 @@ export function discontinuityFindings(
     // Invalid traits are reported once, by the compiler's own pass over the codex.
     const { traits } = readAffectTraits(projectRoot, registry.getEntity(subject)?.sourceFile, engine, vocab);
     if (!traits) continue;
-    const rates: ReplayRates = { baseline: traits.baseline, halfLifeDays: dynamics.halfLifeDays * traits.halfLifeScale };
+    const rates = replayRates(traits, dynamics);
     const events = replayEvents(records, NS, subject);
     const fmt = (v: VadVector) => {
       const s = scaleVad(v);

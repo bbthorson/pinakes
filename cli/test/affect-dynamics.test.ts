@@ -245,3 +245,108 @@ test('context.affect: off prints no block', () => {
     assert.ok(!run(root, 'context', 'Emma', '--as-of', '2026-10-08').output.includes('Affect state'));
   });
 });
+
+/* ---- arousalHold (issue #38): arousal above the character's baseline slows decay ---- */
+
+const HOLD = (k: number) => `  dynamics:\n    halfLifeDays: 4\n    discontinuity: 60\n    arousalHold: ${k}\n`;
+
+test('arousalHold: a keyed-up state decays more slowly, solved exactly over the gap', () => {
+  // Oct 5 leaves Emma at angry (-60/60/40): arousal 0.6 above her baseline of 0.
+  // Without the hold, Oct 8 is -36/36/28 (the worked example). Values are the
+  // closed form, checked against step-by-step integration.
+  withUniverse(worked({}, HOLD(1)), (root) => {
+    const oct8 = coords(root, '2026-10-08')!;
+    assert.deepEqual(oct8.coordinates, { valence: -42, arousal: 42, dominance: 31 });
+    assert.equal(oct8.arousalHold, 1);
+    assert.equal(oct8.halfLifeDays, 4, 'the configured half-life is still reported as configured');
+    const held = oct8.gaps!.find((g) => g.from === '2026-10-05')!;
+    assert.deepEqual([held.to, held.days], ['2026-10-08', 3]);
+    assert.ok(Math.abs(held.halfLifeDays - 6.03) < 0.005, String(held.halfLifeDays));
+
+    // The hold weakens as arousal falls, so a longer gap averages a shorter half-life.
+    const oct15 = coords(root, '2026-10-15')!;
+    assert.deepEqual(oct15.coordinates, { valence: -16, arousal: 16, dominance: 18 });
+  });
+  withUniverse(worked({}, HOLD(2)), (root) => {
+    assert.deepEqual(coords(root, '2026-10-08')!.coordinates, { valence: -47, arousal: 47, dominance: 33 });
+  });
+});
+
+test('arousalHold measures from the baseline: a state at or below it decays exactly as before', () => {
+  // Oct 2's subdued state (arousal -30) is below a baseline of 0 and far below
+  // one of 60. Measured from zero, the second baseline would make every calm
+  // state Emma has hold longer; measured from the baseline, neither does.
+  for (const baseline of ['{ v: 0, a: 0, d: 10 }', '{ v: 0, a: 60, d: 10 }']) {
+    const c = { 'codex/characters/emma.md': codex(`affectBaseline: ${baseline}\n`) };
+    let without: unknown;
+    withUniverse(worked(c), (root) => { without = coords(root, '2026-10-04')!.coordinates; });
+    withUniverse(worked(c, HOLD(3)), (root) => {
+      const oct4 = coords(root, '2026-10-04')!;
+      assert.deepEqual(oct4.coordinates, without, baseline);
+      assert.ok(oct4.gaps!.every((g) => g.halfLifeDays === 4), baseline);
+    });
+  }
+});
+
+test('arousalHold absent or 0 changes nothing, and adds nothing to the state', () => {
+  for (const dynamics of [DYNAMICS, HOLD(0)]) {
+    withUniverse(worked({}, dynamics), (root) => {
+      const oct8 = coords(root, '2026-10-08')!;
+      assert.deepEqual(oct8.coordinates, { valence: -36, arousal: 36, dominance: 28 });
+      assert.equal(oct8.arousalHold, undefined);
+      assert.equal(oct8.gaps, undefined);
+      assert.doesNotMatch(run(root, 'context', 'Emma', '--as-of', '2026-10-08').output, /HELD:|arousalHold/);
+    });
+  }
+});
+
+test('context shows the hold, and only the gaps it lengthened', () => {
+  withUniverse(worked({}, HOLD(1)), (root) => {
+    const ctx = run(root, 'context', 'Emma', '--as-of', '2026-10-08');
+    assert.equal(ctx.status, 0, ctx.output);
+    assert.ok(
+      ctx.output.includes('DECAY: half-life 4 days toward baseline, longer while arousal is above it (arousalHold 1)'),
+      ctx.output
+    );
+    assert.ok(ctx.output.includes('HELD: 2026-10-05 → 2026-10-08 (3 days) at half-life 6.0 days'), ctx.output);
+    // Oct 2 → 5 started below the baseline and ran at 4 days: not listed.
+    assert.doesNotMatch(ctx.output, /HELD: 2026-10-02/);
+  });
+});
+
+test('affect-discontinuity replays with the same hold as context', () => {
+  // A second chapter enters at angry a week after the first ended there.
+  // Without the hold the replay has Emma at -18/18/19 by then (distance 63,
+  // over the threshold of 60); with it, at -25/25/23 (distance 52).
+  const oct12 = { 'stories/01_book/chapters/03_three.md': ch(3, '2026-10-12', 'angry → subdued') };
+  const flagged = /\[affect-discontinuity\].*affect\.event\.emma\.book1\.ch3/;
+  withUniverse(worked(oct12), (root) => {
+    assert.match(run(root, 'lint').output, /affect\.event\.emma\.book1\.ch3.*distance 63/);
+  });
+  withUniverse(worked(oct12, HOLD(1)), (root) => {
+    assert.doesNotMatch(run(root, 'lint').output, flagged);
+  });
+});
+
+test('a negative arousalHold is a config error', () => {
+  withUniverse(worked({}, HOLD(-1)), (root) => {
+    const linted = run(root, 'lint');
+    assert.notEqual(linted.status, 0);
+    assert.match(linted.output, /arousalHold/);
+  });
+});
+
+test('a replayed state between basins still shows its dimensions and working', () => {
+  // Oct 12 in the worked example: -18/18/19, past grounded-stoic and short of
+  // hyper-vigilant. Its bundle used to drop the affect block, trace and all.
+  withUniverse(worked(), (root) => {
+    assert.equal(coords(root, '2026-10-12')!.attractorBasin, undefined);
+    const ctx = run(root, 'context', 'Emma', '--as-of', '2026-10-12');
+    assert.equal(ctx.status, 0, ctx.output);
+    assert.ok(ctx.output.includes('DIMENSIONS: Valence=-0.18 | Arousal=0.18 | Dominance=0.19'), ctx.output);
+    assert.ok(ctx.output.includes('ATTRACTOR: none (no basin claims this state)'), ctx.output);
+    assert.ok(ctx.output.includes('ANCHOR: stretch.emma.book1.2026-10-02'));
+    assert.ok(ctx.output.includes('DECAY: half-life 4 days toward baseline'));
+    assert.ok(!ctx.output.includes('SUGGESTED_TENDENCIES'));
+  });
+});

@@ -321,15 +321,29 @@ export function buildContext(root, config, registry, engine, records, characterN
         if (problems.length) {
             affect = { problems };
         }
-        else if (state?.attractorBasin) {
+        else if (state) {
+            // Every computed state prints, basin or not. This used to require a
+            // basin, so a state between regions (slightly negative valence at
+            // moderate arousal: past grounded-stoic, short of hyper-vigilant) left
+            // the bundle with no affect at all and nothing saying why. Held states
+            // land there often. A state no basin claims prints its dimensions and
+            // working, with no tendencies, since a basin is where tendencies come from.
             const trace = [];
             if (state.mode !== 'declared') {
                 trace.push(`ANCHOR: ${state.anchor.id}`);
                 for (const e of state.events)
                     trace.push(`EVENT: ${e.id} (ended ${e.end}, ${daysBetween(e.end, asOf)} days before)`);
                 trace.push(state.mode === 'replayed'
-                    ? `DECAY: half-life ${state.halfLifeDays} days toward baseline`
+                    ? `DECAY: half-life ${state.halfLifeDays} days toward baseline` +
+                        (state.arousalHold ? `, longer while arousal is above it (arousalHold ${state.arousalHold})` : '')
                     : 'DECAY: not decaying: no baseline');
+                // Only the gaps arousal actually held: the rest ran at the half-life
+                // just printed, and listing them would bury the ones that didn't.
+                for (const g of state.gaps ?? []) {
+                    if (g.halfLifeDays - (state.halfLifeDays ?? 0) < 0.05)
+                        continue;
+                    trace.push(`HELD: ${g.from} → ${g.to} (${g.days} day${g.days === 1 ? '' : 's'}) at half-life ${g.halfLifeDays.toFixed(1)} days`);
+                }
             }
             affect = {
                 snapshot: records.find((r) => r.id === state.anchor.id),
@@ -337,13 +351,10 @@ export function buildContext(root, config, registry, engine, records, characterN
                 promptBlock: formatAffectPromptInjection({
                     coordinates: state.coordinates,
                     attractorBasin: state.attractorBasin,
-                    behavioralDirectives: getBehavioralDirectives(state.attractorBasin, config.affect.basins),
+                    behavioralDirectives: state.attractorBasin ? getBehavioralDirectives(state.attractorBasin, config.affect.basins) : undefined,
                     trace,
                 }),
             };
-        }
-        else if (state) {
-            affect = { snapshot: records.find((r) => r.id === state.anchor.id), state };
         }
     }
     return {

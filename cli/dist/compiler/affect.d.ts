@@ -92,7 +92,8 @@ export declare function getBehavioralDirectives(basin: string, basins?: Record<s
  */
 export declare function formatAffectPromptInjection(snapshot: {
     coordinates: ScaledVad;
-    attractorBasin: string;
+    /** Absent when no basin claims the state: the block still prints, with no tendencies. */
+    attractorBasin?: string;
     behavioralDirectives?: string[];
     /** How the state was reached (anchor, events, decay), printed so the author can audit it. */
     trace?: string[];
@@ -109,8 +110,41 @@ export declare function daysBetween(from: string, to: string): number;
 export interface ReplayRates {
     baseline?: VadVector;
     halfLifeDays?: number;
+    /**
+     * `affect.dynamics.arousalHold`: how much arousal above the character's own
+     * baseline slows decay. The half-life at any moment is
+     * `halfLifeDays × (1 + arousalHold × max(0, arousal − baseline arousal))`,
+     * arousal in [-1, 1]. Absent or 0 is a fixed half-life.
+     */
+    arousalHold?: number;
 }
-/** Exponential relaxation toward the baseline over `days`. */
+/**
+ * The fraction of a state's distance from baseline left after `days`, and the
+ * single half-life that would have left the same fraction.
+ *
+ * With `arousalHold` off it is `0.5^(days / halfLifeDays)`. With it on, the
+ * rate depends on the arousal excess `e` as the state decays, so it is solved,
+ * not read once from the starting state: every dimension shares the rate, so
+ * each keeps the same fraction `g` of its distance, and `e = e0·g`. From
+ * `dg/dt = −ln2·g / (H·(1 + k·e0·g))`,
+ *
+ *   ln g + k·e0·(g − 1) = −ln2·t / H,
+ *
+ * whose solution is `g = W(c·e^(c − ln2·t/H)) / c` with `c = k·e0` and W the
+ * Lambert W function. Exact, so the trace never depends on a step size.
+ *
+ * The excess is measured from the character's baseline, not from zero, so a
+ * character at rest decays exactly as before whatever their resting arousal:
+ * on an absolute scale, everyone with a keyed-up baseline would hold their
+ * calm states longer too, and a low-arousal character's agitation (Oliver
+ * going from −30 to −10) would get no hold at all. Excess arousal never
+ * changes sign as it decays, so there is no kink to integrate across.
+ */
+export declare function decayFactor(x: VadVector, days: number, rates: ReplayRates): {
+    factor: number;
+    halfLifeDays: number;
+} | undefined;
+/** Relaxation toward the baseline over `days`; see `decayFactor`. */
 export declare function decayAffect(x: VadVector, days: number, rates: ReplayRates): VadVector;
 /**
  * One chapter's affect for one character. `to` is set for a label transition,
@@ -131,6 +165,14 @@ export interface ReplayStep {
     entering: VadVector;
     after: VadVector;
 }
+/** One stretch of decay between replay points, for the trace. */
+export interface ReplayGap {
+    from: string;
+    to: string;
+    days: number;
+    /** The single half-life that gives this gap's decay: `halfLifeDays` unless arousal held it. */
+    halfLifeDays: number;
+}
 /**
  * Replays events forward from a declared state on `startDate` to `until`.
  *
@@ -143,4 +185,5 @@ export interface ReplayStep {
 export declare function replayAffect(start: VadVector, startDate: string, events: ReplayEvent[], until: string, rates: ReplayRates): {
     vad: VadVector;
     steps: ReplayStep[];
+    gaps: ReplayGap[];
 };

@@ -300,3 +300,17 @@ test('an affect config that would make a label ambiguous is rejected', () => {
     });
   }
 });
+
+test('a declared state no basin claims still prints, with ATTRACTOR: none and no tendencies', () => {
+  // -30/20/0: too negative for grounded-stoic (v >= -0.15), too calm for
+  // hyper-vigilant (a > 0.35). The block used to need a basin, so this
+  // character's bundle had no affect at all and nothing saying why.
+  withAffectUniverse({ [STRETCH_PATH]: stretch('affect: { v: -30, a: 20, d: 0 }\n') }, '', (root) => {
+    const ctx = run(root, 'context', 'Emma', '--as-of', '2026-10-01');
+    assert.equal(ctx.status, 0, ctx.output);
+    assert.ok(ctx.output.includes('## Affect state (advisory'), ctx.output);
+    assert.ok(ctx.output.includes('DIMENSIONS: Valence=-0.30 | Arousal=0.20 | Dominance=0.00'), ctx.output);
+    assert.ok(ctx.output.includes('ATTRACTOR: none (no basin claims this state)'), ctx.output);
+    assert.ok(!ctx.output.includes('SUGGESTED_TENDENCIES'), ctx.output);
+  });
+});

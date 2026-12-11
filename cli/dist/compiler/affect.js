@@ -232,7 +232,7 @@ export function formatAffectPromptInjection(snapshot) {
     const lines = [
         '[INTERNAL_AFFECT_STATE]',
         `DIMENSIONS: Valence=${f(c.valence)} | Arousal=${f(c.arousal)} | Dominance=${f(c.dominance)}`,
-        `ATTRACTOR: ${snapshot.attractorBasin}`,
+        `ATTRACTOR: ${snapshot.attractorBasin ?? 'none (no basin claims this state)'}`,
         ...(snapshot.trace ?? []),
     ];
     if (snapshot.behavioralDirectives?.length) {
@@ -251,12 +251,61 @@ export function affectDistance(a, b) {
 export function daysBetween(from, to) {
     return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
-/** Exponential relaxation toward the baseline over `days`. */
+/**
+ * The fraction of a state's distance from baseline left after `days`, and the
+ * single half-life that would have left the same fraction.
+ *
+ * With `arousalHold` off it is `0.5^(days / halfLifeDays)`. With it on, the
+ * rate depends on the arousal excess `e` as the state decays, so it is solved,
+ * not read once from the starting state: every dimension shares the rate, so
+ * each keeps the same fraction `g` of its distance, and `e = e0·g`. From
+ * `dg/dt = −ln2·g / (H·(1 + k·e0·g))`,
+ *
+ *   ln g + k·e0·(g − 1) = −ln2·t / H,
+ *
+ * whose solution is `g = W(c·e^(c − ln2·t/H)) / c` with `c = k·e0` and W the
+ * Lambert W function. Exact, so the trace never depends on a step size.
+ *
+ * The excess is measured from the character's baseline, not from zero, so a
+ * character at rest decays exactly as before whatever their resting arousal:
+ * on an absolute scale, everyone with a keyed-up baseline would hold their
+ * calm states longer too, and a low-arousal character's agitation (Oliver
+ * going from −30 to −10) would get no hold at all. Excess arousal never
+ * changes sign as it decays, so there is no kink to integrate across.
+ */
+export function decayFactor(x, days, rates) {
+    const { baseline: b, halfLifeDays: h } = rates;
+    if (!b || !h || days <= 0)
+        return undefined;
+    const c = (rates.arousalHold ?? 0) * (x.arousal - b.arousal);
+    if (!(c > 0))
+        return { factor: 0.5 ** (days / h), halfLifeDays: h };
+    const factor = lambertW0Log(Math.log(c) + c - (Math.LN2 * days) / h) / c;
+    return { factor, halfLifeDays: (days * Math.LN2) / -Math.log(factor) };
+}
+/**
+ * The principal branch W(z) for z > 0, taking ln z so the argument never
+ * overflows (`c·e^c` does once a hold is large). Solves w + ln w = ln z by
+ * Newton's method, which converges from these starts for every z > 0.
+ */
+function lambertW0Log(lnZ) {
+    let w = lnZ > 1 ? lnZ - Math.log(lnZ) : Math.exp(lnZ);
+    for (let i = 0; i < 100; i++) {
+        const next = w - (w + Math.log(w) - lnZ) / (1 + 1 / w);
+        const safe = next > 0 ? next : w / 2;
+        if (Math.abs(safe - w) <= 1e-15 * Math.max(1, safe))
+            return safe;
+        w = safe;
+    }
+    return w;
+}
+/** Relaxation toward the baseline over `days`; see `decayFactor`. */
 export function decayAffect(x, days, rates) {
-    const { baseline: b, halfLifeDays } = rates;
-    if (!b || !halfLifeDays || days <= 0)
+    const b = rates.baseline;
+    const d = decayFactor(x, days, rates);
+    if (!b || !d)
         return x;
-    const f = 0.5 ** (days / halfLifeDays);
+    const f = d.factor;
     return {
         valence: b.valence + (x.valence - b.valence) * f,
         arousal: b.arousal + (x.arousal - b.arousal) * f,
@@ -276,9 +325,17 @@ export function replayAffect(start, startDate, events, until, rates) {
     let vad = start;
     let at = startDate;
     const steps = [];
+    const gaps = [];
+    const gap = (x, from, to) => {
+        const days = daysBetween(from, to);
+        const d = decayFactor(x, days, rates);
+        if (d)
+            gaps.push({ from, to, days, halfLifeDays: d.halfLifeDays });
+    };
     for (const event of events) {
         if (event.end <= startDate || event.end > until)
             continue;
+        gap(vad, at, event.end);
         const entering = decayAffect(vad, daysBetween(at, event.end), rates);
         const after = event.to ?? {
             valence: clip(entering.valence + event.delta.valence),
@@ -289,5 +346,6 @@ export function replayAffect(start, startDate, events, until, rates) {
         vad = after;
         at = event.end;
     }
-    return { vad: decayAffect(vad, daysBetween(at, until), rates), steps };
+    gap(vad, at, until);
+    return { vad: decayAffect(vad, daysBetween(at, until), rates), steps, gaps };
 }

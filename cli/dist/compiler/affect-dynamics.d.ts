@@ -1,7 +1,7 @@
 import { Config } from '../config.js';
 import { Registry } from '../registry/entities.js';
 import { LinterEngine } from '../linter/engine.js';
-import { type ReplayEvent, type ScaledVad, type VadVector } from './affect.js';
+import { type ReplayEvent, type ReplayGap, type ScaledVad, type VadVector } from './affect.js';
 /** What a character's codex frontmatter says about their affect. */
 export interface AffectTraits {
     baseline?: VadVector;
@@ -48,6 +48,10 @@ export interface AffectState {
         end: string;
     }[];
     halfLifeDays?: number;
+    /** Set when `affect.dynamics.arousalHold` is on. */
+    arousalHold?: number;
+    /** Each stretch of decay and the half-life it ran at, oldest first. */
+    gaps?: ReplayGap[];
 }
 export interface AffectStateResult {
     state?: AffectState;

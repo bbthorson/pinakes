@@ -31,6 +31,16 @@ ship in any 1.x release.
   (§5; §13 q3). `affect.dynamics.halfLifeDays` is required to turn dynamics
   on; `affectHalfLifeScale` in a character's codex frontmatter varies it for
   that character.
+- **2026-12-11. Arousal above the baseline can slow decay** (§5, "Arousal
+  hold"; issue #38). `affect.dynamics.arousalHold`, optional and off when
+  absent or 0, lengthens the half-life by `1 + arousalHold × max(0, arousal −
+  baseline arousal)`. It is measured from the character's baseline rather than
+  from zero, it counts arousal only, and it is solved exactly over each gap.
+- **2026-12-11. `context` prints every computed state, basin or not** (§9).
+  The block used to need a basin, so a state between regions dropped out of
+  the bundle with nothing saying so. It now prints with `ATTRACTOR: none` and
+  no tendencies. Found while testing the arousal hold, whose held states often
+  land between `grounded-stoic` and `hyper-vigilant`.
 - **2026-09-30. No baseline drift** (§6; §13 q4).
 - **2026-09-30. `affect-discontinuity` checks stretches as well as chapter
   entries** (§10; §13 q5).
@@ -174,6 +184,56 @@ It is a scale rather than a second number of days, so retuning the global rate
 moves everyone and keeps their differences. It is absent (scale 1) for most
 characters. A value that is not a positive number is `affect-malformed`, and
 the character is not replayed rather than replayed at the wrong rate.
+
+**Arousal hold (added 2026-12-11, issue #38).** One fixed rate decays a
+crisis exactly as fast as a calm state. In *Supper Club Secrets* Book 2, Elijah
+and Jasper end Nov 15 at arousal 70 and next declare on Nov 22: at a 3-day
+half-life, a fifth of the state is left. The issue cited Book 1's Oct 20 → 25
+gap. That one never decays, because Book 1's first stretches declaring affect
+are dated Oct 30 and there is nothing to replay from before then. An optional
+term lets arousal hold a state:
+
+```yaml
+affect:
+  dynamics:
+    halfLifeDays: 3
+    arousalHold: 1            # optional; absent or 0 = a fixed half-life
+```
+
+```
+H(t) = halfLifeDays × affectHalfLifeScale × (1 + arousalHold × max(0, a(t) − b_a))
+```
+
+Three choices the issue left open:
+
+- **From the baseline, not from zero.** The issue's `max(0, arousal)` gives
+  every character with a positive resting arousal a longer half-life at rest
+  (Supper Club's Jasper, at baseline arousal 30, would go from 3 to 3.9 days),
+  and gives no hold to a character agitated from −30 to −10. Measuring from
+  `b_a` leaves rest unchanged for everyone and makes each character's spikes
+  count against their own normal.
+- **Arousal, not distance from the baseline.** Distance would also hold large
+  negative-valence states, but then a quiet grief and a panic would hold
+  alike, and the rule would be harder to explain. Arousal is the term the
+  issue asked for, and keeps the trace to one number.
+- **Exact, not stepped.** Every dimension shares the rate, so each keeps the
+  same fraction `g` of its distance from the baseline, and the excess arousal
+  is `e₀·g`. Then `dg/dt = −ln2·g / (H·(1 + k·e₀·g))`, which integrates to
+
+  ```
+  ln g + k·e₀·(g − 1) = −ln2 · t / H
+  g = W(c · e^(c − ln2·t/H)) / c,   c = k·e₀
+  ```
+
+  with W the principal branch of the Lambert W function. It is exact,
+  deterministic, and needs no step size. The excess never changes sign as it
+  decays, so there is no kink at the baseline to integrate across. A state at
+  or below its baseline's arousal decays at the plain rate.
+
+`context` prints the hold on the `DECAY:` line, and a `HELD:` line for each
+gap it lengthened, giving that gap's effective half-life, `t·ln2 / −ln g`.
+Gaps it didn't lengthen aren't listed. `affect-discontinuity` replays at the
+same rates, so turning the hold on changes what it compares against.
 
 ## 6. Baseline drift: not built
 
