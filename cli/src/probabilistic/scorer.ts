@@ -99,6 +99,115 @@ function optionsFor(q: DecisionQuestion): string[] {
   return q.options ?? [];
 }
 
+/**
+ * Clef question ids: letters, digits, `_`, `.`, `-`, at most 100 characters.
+ * Pinakes' own ids don't all fit: the leak gates are `mask:<move>:<rule>`, and
+ * Workers AI rejects the colon, so the whole request failed with a 400.
+ */
+const CLEF_ID = /^[A-Za-z0-9_.-]{1,100}$/;
+
+/**
+ * The id each question is sent to Clef under, by position. A legal id is kept
+ * as is; any other becomes `q<index>`. If that would make two ids collide (a
+ * question already named `q1`, say), every question is sent as `q<index>`.
+ * `buildClefRequest` and `parseClefResponse` both call this, so the answer for
+ * a question is always looked up under the id it was asked under.
+ */
+export function clefWireIds(questions: DecisionQuestion[]): string[] {
+  const ids = questions.map((q, i) => (CLEF_ID.test(q.id) ? q.id : `q${i}`));
+  return new Set(ids).size === ids.length ? ids : questions.map((_, i) => `q${i}`);
+}
+
+/**
+ * The `model` selector Clef's input schema requires: `clef`, `clef-flash`,
+ * `clef-2` or `clef-omni`, i.e. the Workers AI model id without
+ * `@cf/cloudflare/`. Each model's schema only accepts its own selector.
+ */
+export function clefModelSelector(model: string): string {
+  return model.trim().replace(/^@cf\/cloudflare\//, '');
+}
+
+export type ClefQuestion =
+  | { type: 'noul'; instructions: string; criteria?: { true: string; false: string } }
+  | { type: 'choice'; instructions: string; criteria: Record<string, null> }
+  | { type: 'score'; instructions: string; criteria: string[] };
+
+// A type alias, not an interface, so it is assignable to the
+// `Record<string, unknown>` a Workers AI binding's `run` takes.
+export type ClefRequestBody = {
+  model: string;
+  state: string;
+  questions: Record<string, ClefQuestion>;
+};
+
+/**
+ * The request body for Clef on Workers AI (the System One schema):
+ * `{ model, state, questions: { <id>: question } }`, with three question types.
+ * A `binary` question becomes a `noul` (yes/no), `enum` and `move-choice` a
+ * `choice` with one criterion per option, and `scale` a `score` with one level
+ * per step, lowest first.
+ *
+ * Until 2.0.2 the adapters sent `{ context, questions: [...] }` with types
+ * `enum`/`binary`/`scale` and `options`, which no Clef model accepts: every
+ * call was a 400, and the tests passed because their fakes accepted the same
+ * invented shape. Shared by `CloudflareClefScorer` and the Worker's binding
+ * scorer so the two can't drift apart again.
+ */
+export function buildClefRequest(request: DecisionScoreRequest, model: string): ClefRequestBody {
+  const wire = clefWireIds(request.questions);
+  const questions: Record<string, ClefQuestion> = {};
+  request.questions.forEach((q, i) => {
+    const opts = optionsFor(q);
+    if (q.type === 'binary') {
+      const custom = q.options?.length === 2 && (opts[0] !== 'yes' || opts[1] !== 'no');
+      questions[wire[i]] = {
+        type: 'noul',
+        instructions: q.prompt,
+        ...(custom ? { criteria: { true: opts[0], false: opts[1] } } : {}),
+      };
+    } else if (q.type === 'scale') {
+      if (opts.length < 2 || opts.length > 10) {
+        throw new Error(`Clef scores 2 to 10 levels; question ${q.id} has ${opts.length}.`);
+      }
+      questions[wire[i]] = { type: 'score', instructions: q.prompt, criteria: opts };
+    } else {
+      if (opts.length < 2) {
+        throw new Error(`Clef needs at least 2 options for a choice; question ${q.id} has ${opts.length}.`);
+      }
+      questions[wire[i]] = {
+        type: 'choice',
+        instructions: q.prompt,
+        criteria: Object.fromEntries(opts.map((o) => [o, null])),
+      };
+    }
+  });
+  return { model: clefModelSelector(model), state: request.context, questions };
+}
+
+/**
+ * Turns one Clef answer into the `probabilities` shape the parser reads. A
+ * `noul` is a single P(yes). A `score` keys its probabilities by level index
+ * (`"0"` is the lowest level), so for a 1–10 scale `"1"` means the second level,
+ * not the label `1`: read without this, every scale answer is off by one, and
+ * still sums to one.
+ */
+function fromClefAnswer(hit: any, q: DecisionQuestion): any {
+  if (hit?.type === 'noul' && typeof hit.noul === 'number') {
+    const opts = optionsFor(q);
+    const p = Math.max(0, Math.min(1, hit.noul));
+    return { id: q.id, probabilities: { [opts[0] ?? 'yes']: p, [opts[1] ?? 'no']: 1 - p }, raw: hit };
+  }
+  if (hit?.type === 'score' && hit.probabilities && typeof hit.probabilities === 'object') {
+    const opts = optionsFor(q);
+    const probabilities: Record<string, number> = {};
+    opts.forEach((opt, i) => {
+      probabilities[opt] = Number(hit.probabilities[String(i)] ?? 0);
+    });
+    return { id: q.id, probabilities, raw: hit };
+  }
+  return hit;
+}
+
 function expectedScaleValue(probs: Record<string, number>): number | undefined {
   let acc = 0;
   let total = 0;
@@ -115,8 +224,11 @@ function expectedScaleValue(probs: Record<string, number>): number | undefined {
 /**
  * Parses a Clef / Workers AI / Jev-API response into `ScoredAnswer[]`.
  * Accepts:
- * - `{ result: { answers: [...] } }` (Workers AI envelope)
- * - `{ answers: [...] }` (direct Jev-API)
+ * - `{ result: { answers: { <id>: answer } } }` (Clef on Workers AI: answers
+ *   keyed by the id each question was sent under, `clefWireIds`), and the
+ *   same without the `result` envelope (the Worker's `env.AI.run`)
+ * - `{ result: { answers: [...] } }` and `{ answers: [...] }` (array form,
+ *   still what `GenericLlmScorer` asks its model for)
  * - `{ result: [...] }` or raw array `[...]`
  *
  * Fails closed: a question with no usable answer throws, naming it. This used
@@ -136,13 +248,21 @@ export function parseClefResponse(payload: any, questions: DecisionQuestion[]): 
         ? container.results
         : [];
 
+  const keyed =
+    container?.answers && typeof container.answers === 'object' && !Array.isArray(container.answers)
+      ? (container.answers as Record<string, any>)
+      : undefined;
+  const wire = keyed ? clefWireIds(questions) : [];
+
   const unusable: string[] = [];
   const scored = questions.map((q, idx) => {
     const opts = optionsFor(q);
     // By position only when the answer carries no id: an answer with some
     // other question's id must not be read as this one's.
     const positional = rawList[idx];
-    const hit = rawList.find((a) => a?.id === q.id) ?? (positional && positional.id === undefined ? positional : undefined);
+    const hit = keyed
+      ? fromClefAnswer(keyed[wire[idx]], q)
+      : rawList.find((a) => a?.id === q.id) ?? (positional && positional.id === undefined ? positional : undefined);
 
     let probs: Record<string, number> = {};
     if (hit && typeof hit.probabilities === 'object' && hit.probabilities !== null) {
@@ -235,16 +355,7 @@ export class CloudflareClefScorer implements DecisionScorer {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (this.apiToken) headers['Authorization'] = `Bearer ${this.apiToken}`;
 
-    const body = {
-      context: request.context,
-      questions: request.questions.map((q) => ({
-        id: q.id,
-        type: q.type === 'move-choice' ? 'enum' : q.type,
-        question: q.prompt,
-        options: optionsFor(q),
-        ...(q.scale ? { scale: q.scale } : {}),
-      })),
-    };
+    const body = buildClefRequest(request, model);
 
     const res = await this.fetchImpl(url, {
       method: 'POST',

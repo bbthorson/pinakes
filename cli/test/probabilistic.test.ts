@@ -390,19 +390,27 @@ probabilistic:
   });
 
   test('CloudflareClefScorer batches move choice + semantic doNotReveal gates in one pass', async () => {
+    // The fake answers in the shape Clef on Workers AI really returns: answers
+    // keyed by the id each question was sent under. Until 2.0.2 this fake
+    // accepted the adapter's own invented request (`context`, an array of
+    // questions), so the test passed while every real call was a 400.
+    let capturedUrl = '';
     let capturedBody: any;
-    const fakeFetch: typeof fetch = async (_url, init) => {
+    const fakeFetch: typeof fetch = async (url, init) => {
+      capturedUrl = String(url);
       capturedBody = JSON.parse(String(init?.body ?? '{}'));
       return new Response(
         JSON.stringify({
           result: {
-            answers: [
-              { id: 'move_choice', probabilities: { A: 0.7, B: 0.2, C: 0.1 } },
-              { id: 'mask:A:energy-audits', probabilities: { yes: 0.92, no: 0.08 } },
-              { id: 'mask:B:energy-audits', probabilities: { yes: 0.04, no: 0.96 } },
-              { id: 'mask:C:energy-audits', probabilities: { yes: 0.02, no: 0.98 } },
-            ],
+            model: 'clef',
+            answers: {
+              move_choice: { type: 'choice', choice: 'A', probabilities: { A: 0.7, B: 0.2, C: 0.1 }, confidence: 0.6 },
+              q1: { type: 'noul', noul: 0.92 },
+              q2: { type: 'noul', noul: 0.04 },
+              q3: { type: 'noul', noul: 0.02 },
+            },
           },
+          success: true,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
@@ -430,10 +438,119 @@ probabilistic:
       ],
     });
 
-    assert.equal(capturedBody.questions.length, 4);
+    assert.equal(capturedUrl, 'https://api.cloudflare.com/client/v4/accounts/test-acct/ai/run/@cf/cloudflare/clef');
+    // The System One schema: model selector, state, and questions keyed by id.
+    assert.equal(capturedBody.model, 'clef');
+    assert.match(capturedBody.state, /# Marta Diaz[\s\S]*## Candidate Moves/);
+    assert.equal(capturedBody.context, undefined);
+    assert.deepEqual(Object.keys(capturedBody.questions), ['move_choice', 'q1', 'q2', 'q3']);
+    assert.deepEqual(capturedBody.questions.move_choice.criteria, { A: null, B: null, C: null });
+    assert.equal(capturedBody.questions.move_choice.type, 'choice');
+    // `mask:A:energy-audits` has colons, which Clef ids may not: sent as q1.
+    assert.equal(capturedBody.questions.q1.type, 'noul');
+    assert.match(capturedBody.questions.q1.instructions, /Move A/);
+
     assert.ok(Math.abs(scored.rawProbs.A - 0.7) < 1e-9);
     assert.equal(scored.semanticMask.A?.masked, true);
     assert.equal(scored.semanticMask.B, undefined);
+  });
+
+  test('buildClefRequest maps each question type to its Clef type and keeps the model selector', () => {
+    const body = pinakes.buildClefRequest(
+      {
+        context: 'Olivia leans on the counter.',
+        questions: [
+          { id: 'who', type: 'enum', prompt: 'Who is talking?', options: ['olivia', 'oliver'] },
+          { id: 'leak', type: 'binary', prompt: 'Does it reveal money?' },
+          { id: 'side', type: 'binary', prompt: 'Which side?', options: ['in', 'out'] },
+          { id: 'tense', type: 'scale', prompt: 'How tense?', scale: [1, 5] },
+        ],
+      },
+      '@cf/cloudflare/clef-flash',
+    );
+    assert.equal(body.model, 'clef-flash');
+    assert.equal(body.state, 'Olivia leans on the counter.');
+    assert.deepEqual(body.questions.who, {
+      type: 'choice', instructions: 'Who is talking?', criteria: { olivia: null, oliver: null },
+    });
+    assert.deepEqual(body.questions.leak, { type: 'noul', instructions: 'Does it reveal money?' });
+    assert.deepEqual(body.questions.side.criteria, { true: 'in', false: 'out' });
+    assert.deepEqual(body.questions.tense, {
+      type: 'score', instructions: 'How tense?', criteria: ['1', '2', '3', '4', '5'],
+    });
+    assert.equal(pinakes.clefModelSelector('@cf/cloudflare/clef-2'), 'clef-2');
+    assert.equal(pinakes.clefModelSelector('clef'), 'clef');
+  });
+
+  test('buildClefRequest refuses what Clef cannot ask, before the call', () => {
+    assert.throws(
+      () => pinakes.buildClefRequest(
+        { context: 'x', questions: [{ id: 'wide', type: 'scale', prompt: 'Rate', scale: [0, 10] }] }, 'clef'),
+      /2 to 10 levels; question wide has 11/,
+    );
+    assert.throws(
+      () => pinakes.buildClefRequest(
+        { context: 'x', questions: [{ id: 'one', type: 'enum', prompt: 'Pick', options: ['only'] }] }, 'clef'),
+      /at least 2 options .* question one has 1/,
+    );
+  });
+
+  test('clefWireIds keeps legal ids and numbers the rest, all of them on a collision', () => {
+    const q = (id: string) => ({ id, type: 'binary' as const, prompt: 'p' });
+    assert.deepEqual(pinakes.clefWireIds([q('move_choice'), q('mask:A:x')]), ['move_choice', 'q1']);
+    assert.deepEqual(pinakes.clefWireIds([q('q1'), q('mask:A:x')]), ['q0', 'q1']);
+    assert.deepEqual(pinakes.clefWireIds([q('a'.repeat(101))]), ['q0']);
+  });
+});
+
+describe('parseClefResponse reads keyed Clef answers', () => {
+  test('a score answer is keyed by level index, not by label', () => {
+    // For a 1–5 scale, Clef's "1" is the second level (label "2"). Read as a
+    // label, every scale answer would shift down one level and still sum to 1.
+    const [ans] = pinakes.parseClefResponse(
+      { result: { answers: { tense: {
+        type: 'score', score: 1.2, legend: { 0: '1', 1: '2', 2: '3', 3: '4', 4: '5' },
+        probabilities: { 0: 0.1, 1: 0.6, 2: 0.3, 3: 0, 4: 0 }, confidence: 0.5,
+      } } } },
+      [{ id: 'tense', type: 'scale', prompt: 'How tense?', scale: [1, 5] }] as any[],
+    );
+    assert.equal(ans.topLabel, '2');
+    assert.ok(Math.abs(ans.probabilities['2'] - 0.6) < 1e-9);
+    assert.ok(Math.abs((ans.expectedValue ?? 0) - 2.2) < 1e-9);
+  });
+
+  test('a noul answer is P(yes) for the first option', () => {
+    const [leak, side] = pinakes.parseClefResponse(
+      { answers: { leak: { type: 'noul', noul: 0.25 }, side: { type: 'noul', noul: 0.9 } } },
+      [
+        { id: 'leak', type: 'binary', prompt: 'Leak?' },
+        { id: 'side', type: 'binary', prompt: 'Side?', options: ['in', 'out'] },
+      ] as any[],
+    );
+    assert.ok(Math.abs(leak.probabilities.yes - 0.25) < 1e-9);
+    assert.ok(Math.abs(side.probabilities.in - 0.9) < 1e-9);
+  });
+
+  test('a keyed answer is found under the id the question was sent as', () => {
+    const [ans] = pinakes.parseClefResponse(
+      { result: { answers: { q0: { type: 'noul', noul: 0.8 } } } },
+      [{ id: 'mask:A:secret', type: 'binary', prompt: 'Leak?' }] as any[],
+    );
+    assert.ok(Math.abs(ans.probabilities.yes - 0.8) < 1e-9);
+    assert.equal(ans.id, 'mask:A:secret');
+  });
+
+  test('a missing keyed answer still fails closed', () => {
+    assert.throws(
+      () => pinakes.parseClefResponse(
+        { result: { answers: { move_choice: { type: 'choice', choice: 'A', probabilities: { A: 1, B: 0, C: 0 } } } } },
+        [
+          { id: 'move_choice', type: 'move-choice', prompt: 'Which?', options: ['A', 'B', 'C'] },
+          { id: 'mask:B:x', type: 'binary', prompt: 'Leak?' },
+        ] as any[],
+      ),
+      /no usable answer for 1 of 2 question\(s\): mask:B:x/,
+    );
   });
 });
 
