@@ -4,8 +4,8 @@
  * guarded by a daily KV call quota (`MAX_DAILY_CLEF_CALLS`).
  */
 import {
+  buildClefRequest,
   parseClefResponse,
-  type DecisionQuestion,
   type DecisionScoreRequest,
   type DecisionScorer,
   type ScoredAnswer,
@@ -17,17 +17,6 @@ export interface WorkersAiClefOptions {
   model: string;
   kv?: KVNamespace;
   maxDailyCalls?: number;
-}
-
-function optionsFor(q: DecisionQuestion): string[] {
-  if (q.type === 'binary') return q.options?.length ? q.options : ['yes', 'no'];
-  if (q.type === 'scale') {
-    const [lo, hi] = q.scale ?? [1, 10];
-    const out: string[] = [];
-    for (let i = lo; i <= hi; i++) out.push(String(i));
-    return out;
-  }
-  return q.options ?? [];
 }
 
 export class WorkersAiClefScorer implements DecisionScorer {
@@ -68,16 +57,11 @@ export class WorkersAiClefScorer implements DecisionScorer {
     await this.checkAndIncrementQuota();
 
     const model = request.model ?? this.model;
-    const payload = {
-      context: request.context,
-      questions: request.questions.map((q) => ({
-        id: q.id,
-        type: q.type === 'move-choice' ? 'enum' : q.type,
-        question: q.prompt,
-        options: optionsFor(q),
-        ...(q.scale ? { scale: q.scale } : {}),
-      })),
-    };
+    // The same request the CLI's HTTP scorer sends (`buildClefRequest`): the
+    // binding takes the model's input schema as is, so the invented
+    // `{ context, questions: [...] }` shape failed here exactly as it did
+    // over HTTP.
+    const payload = buildClefRequest(request, model);
 
     const result = await this.ai.run(model, payload);
     return parseClefResponse(result, request.questions);

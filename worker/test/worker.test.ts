@@ -77,12 +77,29 @@ Emma stepped into The Bar.
 function makeEnv(overrides: Partial<Env> = {}): Env {
   return {
     AI: {
-      run: async (_model, input) => ({
-        answers: ((input.questions as any[]) ?? []).map((q) => ({
-          id: q.id,
-          probabilities: q.type === 'binary' ? { yes: 0.1, no: 0.9 } : { '5': 1 },
-        })),
-      }),
+      // Answers in Clef's real shape, keyed by question id. The fake used to
+      // accept any request; this one checks the model's input schema first,
+      // which is what Workers AI does.
+      run: async (_model, input) => {
+        assert.match(String(input.model), /^(clef|clef-flash|clef-2|clef-omni)$/);
+        assert.equal(typeof input.state, 'string');
+        const qs = input.questions as Record<string, any>;
+        assert.ok(qs && typeof qs === 'object' && !Array.isArray(qs), 'questions must be an id-keyed object');
+        const answers: Record<string, unknown> = {};
+        for (const [id, q] of Object.entries(qs)) {
+          assert.match(id, /^[A-Za-z0-9_.-]{1,100}$/);
+          if (q.type === 'noul') answers[id] = { type: 'noul', noul: 0.1 };
+          else if (q.type === 'score') {
+            const probabilities = Object.fromEntries(q.criteria.map((_: unknown, i: number) => [String(i), i === 4 ? 1 : 0]));
+            answers[id] = { type: 'score', score: 4, probabilities, confidence: 1 };
+          } else {
+            const [first] = Object.keys(q.criteria);
+            const probabilities = Object.fromEntries(Object.keys(q.criteria).map((k) => [k, k === first ? 1 : 0]));
+            answers[id] = { type: 'choice', choice: first, probabilities, confidence: 1 };
+          }
+        }
+        return { model: input.model, answers };
+      },
     },
     SNAPSHOTS: makeMockR2({ 'snapshots/bbthorson/demo/main.json': JSON.stringify(SNAPSHOT) }),
     AUTH_KV: makeMockKV(),

@@ -51,10 +51,62 @@ export interface ClefScorerOptions {
     fetchImpl?: typeof fetch;
 }
 /**
+ * The id each question is sent to Clef under, by position. A legal id is kept
+ * as is; any other becomes `q<index>`. If that would make two ids collide (a
+ * question already named `q1`, say), every question is sent as `q<index>`.
+ * `buildClefRequest` and `parseClefResponse` both call this, so the answer for
+ * a question is always looked up under the id it was asked under.
+ */
+export declare function clefWireIds(questions: DecisionQuestion[]): string[];
+/**
+ * The `model` selector Clef's input schema requires: `clef`, `clef-flash`,
+ * `clef-2` or `clef-omni`, i.e. the Workers AI model id without
+ * `@cf/cloudflare/`. Each model's schema only accepts its own selector.
+ */
+export declare function clefModelSelector(model: string): string;
+export type ClefQuestion = {
+    type: 'noul';
+    instructions: string;
+    criteria?: {
+        true: string;
+        false: string;
+    };
+} | {
+    type: 'choice';
+    instructions: string;
+    criteria: Record<string, null>;
+} | {
+    type: 'score';
+    instructions: string;
+    criteria: string[];
+};
+export type ClefRequestBody = {
+    model: string;
+    state: string;
+    questions: Record<string, ClefQuestion>;
+};
+/**
+ * The request body for Clef on Workers AI (the System One schema):
+ * `{ model, state, questions: { <id>: question } }`, with three question types.
+ * A `binary` question becomes a `noul` (yes/no), `enum` and `move-choice` a
+ * `choice` with one criterion per option, and `scale` a `score` with one level
+ * per step, lowest first.
+ *
+ * Until 2.0.2 the adapters sent `{ context, questions: [...] }` with types
+ * `enum`/`binary`/`scale` and `options`, which no Clef model accepts: every
+ * call was a 400, and the tests passed because their fakes accepted the same
+ * invented shape. Shared by `CloudflareClefScorer` and the Worker's binding
+ * scorer so the two can't drift apart again.
+ */
+export declare function buildClefRequest(request: DecisionScoreRequest, model: string): ClefRequestBody;
+/**
  * Parses a Clef / Workers AI / Jev-API response into `ScoredAnswer[]`.
  * Accepts:
- * - `{ result: { answers: [...] } }` (Workers AI envelope)
- * - `{ answers: [...] }` (direct Jev-API)
+ * - `{ result: { answers: { <id>: answer } } }` (Clef on Workers AI: answers
+ *   keyed by the id each question was sent under, `clefWireIds`), and the
+ *   same without the `result` envelope (the Worker's `env.AI.run`)
+ * - `{ result: { answers: [...] } }` and `{ answers: [...] }` (array form,
+ *   still what `GenericLlmScorer` asks its model for)
  * - `{ result: [...] }` or raw array `[...]`
  *
  * Fails closed: a question with no usable answer throws, naming it. This used
