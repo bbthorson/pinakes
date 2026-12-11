@@ -1,0 +1,57 @@
+name: Backfill release
+
+# Creates the tag and GitHub release for versions already on npm. Publish
+# (publish.yml) does this itself from 2026-12-11; this is for the versions
+# published before then, and for a publish whose Tag and release step failed
+# (Publish refuses to run again for a version npm already has).
+#
+# The commit comes from npm, not from guessing at history: a trusted-publishing
+# release records the commit it was built from as `gitHead`. A version that
+# already has a release is skipped, never moved. Only the version npm calls
+# `latest` is marked Latest here, so backfilling an old version never takes
+# that from a newer one.
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: 'Space-separated versions already on npm, e.g. "1.2.0 2.0.0 2.0.1"'
+        required: true
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Tag and release each version at its published commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # Through env, never interpolated into the script: the input is text.
+          VERSIONS: ${{ inputs.versions }}
+        run: |
+          NAME=@bbthorson/pinakes
+          LATEST=$(npm view "$NAME" version)
+          for v in $VERSIONS; do
+            if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::'$v' is not a version (x.y.z)."
+              exit 1
+            fi
+            sha=$(npm view "$NAME@$v" gitHead 2>/dev/null || true)
+            if [ -z "$sha" ]; then
+              echo "::error::$NAME@$v is not on npm, or records no gitHead."
+              exit 1
+            fi
+            if gh release view "v$v" >/dev/null 2>&1; then
+              echo "::notice::v$v already has a release; skipped."
+              continue
+            fi
+            if [ "$v" = "$LATEST" ]; then mark=true; else mark=false; fi
+            gh release create "v$v" \
+              --target "$sha" \
+              --title "v$v" \
+              --latest="$mark" \
+              --notes "Published to npm as \`$NAME@$v\` from \`${sha:0:7}\`. Release backfilled; Publish did not create tags or releases before 2026-12-11." \
+              --generate-notes
+            echo "v$v -> ${sha:0:7} (latest: $mark)"
+          done

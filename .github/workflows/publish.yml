@@ -15,7 +15,8 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      # Write, to push the version's tag and create its release after publish.
+      contents: write
       # Lets the job mint the OIDC token npm exchanges for a publish credential.
       id-token: write
     defaults:
@@ -53,3 +54,25 @@ jobs:
       # provenance attestation linking the package to this run.
       - name: Publish to npm
         run: npm publish --access public
+
+      # Tag the commit just published and give it a GitHub release, so the
+      # repo's Releases panel shows what npm has. Until 2026-12-11 nothing did
+      # this: the panel sat at v1.1.0 while 1.2.0, 2.0.0 and 2.0.1 went out.
+      # Runs only after a successful publish, so a tag always names something
+      # installable. If this step fails, the package is already on npm and this
+      # workflow will refuse to run again for the version: use the Backfill
+      # release workflow, which reads the published commit from npm.
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "::notice::v$VERSION already has a release; leaving it as it is."
+            exit 0
+          fi
+          gh release create "v$VERSION" \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION" \
+            --notes "Published to npm as \`@bbthorson/pinakes@$VERSION\`." \
+            --generate-notes
