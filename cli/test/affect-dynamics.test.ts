@@ -335,3 +335,18 @@ test('a negative arousalHold is a config error', () => {
     assert.match(linted.output, /arousalHold/);
   });
 });
+
+test('a replayed state between basins still shows its dimensions and working', () => {
+  // Oct 12 in the worked example: -18/18/19, past grounded-stoic and short of
+  // hyper-vigilant. Its bundle used to drop the affect block, trace and all.
+  withUniverse(worked(), (root) => {
+    assert.equal(coords(root, '2026-10-12')!.attractorBasin, undefined);
+    const ctx = run(root, 'context', 'Emma', '--as-of', '2026-10-12');
+    assert.equal(ctx.status, 0, ctx.output);
+    assert.ok(ctx.output.includes('DIMENSIONS: Valence=-0.18 | Arousal=0.18 | Dominance=0.19'), ctx.output);
+    assert.ok(ctx.output.includes('ATTRACTOR: none (no basin claims this state)'), ctx.output);
+    assert.ok(ctx.output.includes('ANCHOR: stretch.emma.book1.2026-10-02'));
+    assert.ok(ctx.output.includes('DECAY: half-life 4 days toward baseline'));
+    assert.ok(!ctx.output.includes('SUGGESTED_TENDENCIES'));
+  });
+});

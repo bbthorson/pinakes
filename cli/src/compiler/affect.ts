@@ -282,7 +282,8 @@ export function getBehavioralDirectives(basin: string, basins: Record<string, Ba
  */
 export function formatAffectPromptInjection(snapshot: {
   coordinates: ScaledVad;
-  attractorBasin: string;
+  /** Absent when no basin claims the state: the block still prints, with no tendencies. */
+  attractorBasin?: string;
   behavioralDirectives?: string[];
   /** How the state was reached (anchor, events, decay), printed so the author can audit it. */
   trace?: string[];
@@ -292,7 +293,7 @@ export function formatAffectPromptInjection(snapshot: {
   const lines: string[] = [
     '[INTERNAL_AFFECT_STATE]',
     `DIMENSIONS: Valence=${f(c.valence)} | Arousal=${f(c.arousal)} | Dominance=${f(c.dominance)}`,
-    `ATTRACTOR: ${snapshot.attractorBasin}`,
+    `ATTRACTOR: ${snapshot.attractorBasin ?? 'none (no basin claims this state)'}`,
     ...(snapshot.trace ?? []),
   ];
   if (snapshot.behavioralDirectives?.length) {

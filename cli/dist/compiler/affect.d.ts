@@ -92,7 +92,8 @@ export declare function getBehavioralDirectives(basin: string, basins?: Record<s
  */
 export declare function formatAffectPromptInjection(snapshot: {
     coordinates: ScaledVad;
-    attractorBasin: string;
+    /** Absent when no basin claims the state: the block still prints, with no tendencies. */
+    attractorBasin?: string;
     behavioralDirectives?: string[];
     /** How the state was reached (anchor, events, decay), printed so the author can audit it. */
     trace?: string[];

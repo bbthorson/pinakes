@@ -36,6 +36,11 @@ ship in any 1.x release.
   absent or 0, lengthens the half-life by `1 + arousalHold × max(0, arousal −
   baseline arousal)`. It is measured from the character's baseline rather than
   from zero, it counts arousal only, and it is solved exactly over each gap.
+- **2026-12-11. `context` prints every computed state, basin or not** (§9).
+  The block used to need a basin, so a state between regions dropped out of
+  the bundle with nothing saying so. It now prints with `ATTRACTOR: none` and
+  no tendencies. Found while testing the arousal hold, whose held states often
+  land between `grounded-stoic` and `hyper-vigilant`.
 - **2026-09-30. No baseline drift** (§6; §13 q4).
 - **2026-09-30. `affect-discontinuity` checks stretches as well as chapter
   entries** (§10; §13 q5).

@@ -105,7 +105,9 @@ The built-in five are tried in this order (values on the −1 to 1 scale):
 | `grounded-stoic` | `\|a\| <= 0.35` and `v >= -0.15` |
 
 A coordinate none of them claims has **no basin**, and the record carries no
-basin and no directives. `grounded-stoic` is a band, not a leftover: high
+basin and no directives. `context` still prints the state, with
+`ATTRACTOR: none (no basin claims this state)` and no tendencies, so a
+character between regions keeps their dimensions and working in the bundle. `grounded-stoic` is a band, not a leftover: high
 arousal with positive valence is not measured and steady.
 
 A universe can phrase the built-in basins' tendencies in its own voice-guide

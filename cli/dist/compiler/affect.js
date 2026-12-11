@@ -232,7 +232,7 @@ export function formatAffectPromptInjection(snapshot) {
     const lines = [
         '[INTERNAL_AFFECT_STATE]',
         `DIMENSIONS: Valence=${f(c.valence)} | Arousal=${f(c.arousal)} | Dominance=${f(c.dominance)}`,
-        `ATTRACTOR: ${snapshot.attractorBasin}`,
+        `ATTRACTOR: ${snapshot.attractorBasin ?? 'none (no basin claims this state)'}`,
         ...(snapshot.trace ?? []),
     ];
     if (snapshot.behavioralDirectives?.length) {

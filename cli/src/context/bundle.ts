@@ -432,7 +432,13 @@ export function buildContext(
     const { state, problems } = computeAffectState(root, config, registry, engine, records, id, asOf);
     if (problems.length) {
       affect = { problems };
-    } else if (state?.attractorBasin) {
+    } else if (state) {
+      // Every computed state prints, basin or not. This used to require a
+      // basin, so a state between regions (slightly negative valence at
+      // moderate arousal: past grounded-stoic, short of hyper-vigilant) left
+      // the bundle with no affect at all and nothing saying why. Held states
+      // land there often. A state no basin claims prints its dimensions and
+      // working, with no tendencies, since a basin is where tendencies come from.
       const trace: string[] = [];
       if (state.mode !== 'declared') {
         trace.push(`ANCHOR: ${state.anchor.id}`);
@@ -456,12 +462,10 @@ export function buildContext(
         promptBlock: formatAffectPromptInjection({
           coordinates: state.coordinates,
           attractorBasin: state.attractorBasin,
-          behavioralDirectives: getBehavioralDirectives(state.attractorBasin, config.affect.basins),
+          behavioralDirectives: state.attractorBasin ? getBehavioralDirectives(state.attractorBasin, config.affect.basins) : undefined,
           trace,
         }),
       };
-    } else if (state) {
-      affect = { snapshot: records.find((r) => r.id === state.anchor.id), state };
     }
   }
 
