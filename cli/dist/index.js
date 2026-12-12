@@ -62,6 +62,7 @@ export function context(input, character, asOf, options = {}) {
     return buildContext(u.root, u.config, u.registry, u.engine, records, character, asOf, {
         fullState: Boolean(options.fullState),
         story: options.story,
+        chapter: options.chapter,
     });
 }
 /** Renders a context bundle as the Markdown `pinakes context` prints. */

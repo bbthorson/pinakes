@@ -23,6 +23,15 @@ to keep it.
 | Affect | Only from a stretch that declares `affect:`, and only when the state falls in a basin: its coordinates and advisory tendencies. With `affect.dynamics` set, the state is replayed forward through chapter events, and the block shows the anchor, events and decay |
 | History | Their posts, posts they replied to, posts that mention them, and scenes they were in that have ended (titles only) |
 
+**A date can hold more than one chapter.** Cut by date alone, a bundle for one
+chapter shows every scene set on that day, including later chapters, so their
+titles and state reach the drafter. Give `--chapter` (with `--story`) when you
+draft a chapter: nothing from that chapter on reaches history or the affect
+replay, and no state event from a later chapter reaches the short tier. That
+chapter's own state stays, as the short tier the scene is drafted from. A
+chapter with no story to place it is an error, never a date-only bundle.
+`pinakes brief`, `moves`, `sample` and `scene` always cut by their chapter.
+
 Two defaults are deliberately conservative:
 
 - **The codex cut fails closed.** A codex file is written by an author who knows
@@ -75,6 +84,7 @@ knows. That judgment stays with the author.
 | `--as-of <date>` | yes |  | Story date to assemble from, YYYY-MM-DD |
 | `-r, --root <path>` |  | current directory | Project root directory |
 | `-s, --story <name>` |  |  | Story directory or book key (for book-scoped guest character stubs) |
+| `-c, --chapter <n>` |  |  | Chapter being drafted (needs `--story`): leave out that chapter and later ones, even on the same date |
 | `--json` |  |  | Emit the bundle as JSON instead of Markdown |
 | `--full-state` |  |  | Include state-event annotations (authored omnisciently; may exceed what the character knows) |
 | `-o, --out <file>` |  |  | Write to this file instead of stdout |

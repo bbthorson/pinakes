@@ -109,6 +109,7 @@ export async function sampleBrief(
     const ctxRes = buildContext(u.root, u.config, u.registry, u.engine, records, validated.character, validated.asOf, {
       fullState: false,
       story: options.story ?? validated.book,
+      chapter: validated.chapter,
     });
     const ctxMd = ctxRes.bundle ? renderMarkdown(ctxRes.bundle) : `Character: ${validated.character}`;
     const scored = await scoreBriefWithScorer(scorer, validated, {

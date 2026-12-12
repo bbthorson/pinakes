@@ -15,8 +15,9 @@ pinakes brief -s book2 -c 6 --as-of 2026-10-12 --characters "Emma,Marta" \
 ```
 
 The firewall is enforced in code: one character's brief holds nothing from
-another character's private state, from `interiority/`, or from a chapter that
-has not ended by `--as-of`. The detail is in
+another character's private state, from `interiority/`, from a chapter that
+has not ended by `--as-of`, or from this chapter or a later one set on the same
+day. The detail is in
 [Probabilistic writing](/pinakes/probabilistic-layer/#2-scene-mode-3-move-character-brief-pinakes-brief).
 
 ## Options

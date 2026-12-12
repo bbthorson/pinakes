@@ -88,5 +88,6 @@ export declare function buildContext(root: string, config: Config, registry: Reg
     fullState?: boolean;
     story?: string;
     registryFallback?: boolean;
+    chapter?: number | string;
 }): BuildResult;
 export declare function renderMarkdown(b: ContextBundle): string;

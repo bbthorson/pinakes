@@ -144,6 +144,7 @@ export function buildSceneBriefBundles(
       fullState: false,
       story: req.story,
       registryFallback: true,
+      chapter: req.chapter,
     });
     if (!res.bundle) {
       errors.push(...res.errors);
