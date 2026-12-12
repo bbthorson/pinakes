@@ -88,6 +88,45 @@ withholdParagraph = () => false) {
     const unmatchedExcludes = exclude.filter((p) => !headingsSeen.some((h) => matches(h, [p])));
     return { sections, withheld, unmatchedExcludes };
 }
+function chapterHorizon(engine, story, chapter) {
+    const n = typeof chapter === 'number' ? chapter : Number(String(chapter).trim());
+    if (!Number.isInteger(n) || n < 0)
+        return { error: `chapter must be a whole number to cut the bundle by chapter; got '${chapter}'.` };
+    if (!story)
+        return { error: `a chapter horizon (chapter ${n}) needs the story it belongs to.` };
+    const needle = story.toLowerCase();
+    const matches = engine
+        .getStories()
+        .filter((s) => path.basename(s).toLowerCase().includes(needle) || bookKeyOf(s) === needle);
+    if (matches.length !== 1) {
+        return { error: `story '${story}' must match exactly one story directory to cut by chapter; it matched ${matches.length}.` };
+    }
+    return { book: bookKeyOf(matches[0]), chapter: n };
+}
+function parseChapterRef(ref) {
+    const m = String(ref ?? '').match(/^(.*)#ch(\d+)$/);
+    return m ? { book: m[1], chapter: parseInt(m[2], 10) } : undefined;
+}
+/** Whether a chapter reference is at (or, with `inclusive` false, past) the horizon. */
+function atOrPast(ref, h, inclusive) {
+    const c = parseChapterRef(ref);
+    if (!c)
+        return false;
+    if (c.book === h.book)
+        return inclusive ? c.chapter >= h.chapter : c.chapter > h.chapter;
+    const a = c.book.match(/^book(\d+)$/);
+    const b = h.book.match(/^book(\d+)$/);
+    return Boolean(a && b && parseInt(a[1], 10) > parseInt(b[1], 10));
+}
+function beyondHorizon(r, NS, h) {
+    if (r.$type === `${NS}.scene`)
+        return (r.chapterRefs ?? []).some((ref) => atOrPast(ref, h, true));
+    if (r.$type === `${NS}.character.affect.event`)
+        return atOrPast(r.chapterRef, h, true);
+    if (r.$type === `${NS}.character.stateEvent`)
+        return atOrPast(r.chapterRef, h, false);
+    return false;
+}
 function bookKeyOf(storyDir) {
     const base = path.basename(storyDir);
     const m = base.match(/^0*(\d+)/);
@@ -124,6 +163,17 @@ function findStubInStory(storyDir, characterId, registry, engine) {
 export function buildContext(root, config, registry, engine, records, characterName, asOf, options = {}) {
     const errors = [];
     const NS = config.project.nsid;
+    // Chapter horizon. A date alone lets in every chapter set on that day, so a
+    // brief for Ch 5 would list Ch 6 if both fall on the same date. Given the
+    // chapter, cut by it as well: no scene or affect event from this chapter on,
+    // no state event from a later one (this chapter's own state is the short
+    // tier the scene is drafted from). Fails closed without a story to anchor it.
+    if (options.chapter !== undefined && options.chapter !== '') {
+        const horizon = chapterHorizon(engine, options.story, options.chapter);
+        if ('error' in horizon)
+            return { errors: [horizon.error] };
+        records = records.filter((r) => !beyondHorizon(r, NS, horizon));
+    }
     const resolved = registry.resolve(characterName, 'character');
     if (!resolved)
         errors.push(`'${characterName}' does not resolve to a registry character.`);

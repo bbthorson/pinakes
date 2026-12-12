@@ -162,6 +162,11 @@ export interface ContextOptions {
   fullState?: boolean;
   /** Optional story directory name or book key to disambiguate book-scoped guest character stubs. */
   story?: string;
+  /**
+   * The chapter being drafted, in `story`. Cuts the bundle by chapter as well
+   * as date: nothing from this chapter on reaches it, even on the same day.
+   */
+  chapter?: number | string;
 }
 
 export interface ContextResult {
@@ -186,6 +191,7 @@ export function context(
   return buildContext(u.root, u.config, u.registry, u.engine, records, character, asOf, {
     fullState: Boolean(options.fullState),
     story: options.story,
+    chapter: options.chapter,
   });
 }
 

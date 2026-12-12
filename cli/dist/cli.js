@@ -128,6 +128,7 @@ program
     .requiredOption('--as-of <date>', 'Story date to assemble from, YYYY-MM-DD')
     .option('-r, --root <path>', 'Project root directory', process.cwd())
     .option('-s, --story <name>', 'Story directory or book key (for book-scoped guest character stubs)')
+    .option('-c, --chapter <n>', 'Chapter being drafted (needs --story): leave out that chapter and later ones, even on the same date')
     .option('--json', 'Emit the bundle as JSON instead of Markdown')
     .option('--full-state', 'Include state-event annotations (authored omnisciently; may exceed what the character knows)')
     .option('-o, --out <file>', 'Write to this file instead of stdout')
@@ -137,6 +138,7 @@ program
         const { bundle, errors } = context(root, character, options.asOf, {
             fullState: Boolean(options.fullState),
             story: options.story,
+            chapter: options.chapter,
         });
         if (!bundle) {
             for (const e of errors)

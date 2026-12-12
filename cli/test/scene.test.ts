@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appendConfig, cleanup, makeUniverse, run, withUniverse } from './helpers.ts';
+import { appendConfig, chapter, cleanup, makeUniverse, run, withUniverse, type Files } from './helpers.ts';
 import * as pinakes from '@bbthorson/pinakes';
 
 const MOVES = [
@@ -485,6 +485,56 @@ She has been lying about it lately.
     withUniverse({ 'codex/entities.yaml': REGISTRY, 'codex/characters/emma.md': CODEX }, (root) => {
       const { diagnostics } = pinakes.lint(root);
       assert.equal(diagnostics.filter((d) => d.rule === 'codex-relative-time').length, 0);
+    });
+  });
+});
+
+describe('chapter horizon', () => {
+  // Chapters 2 and 3 share a date. A bundle for Ch 2 must not show Ch 3.
+  const files: Files = {
+    'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30', extra: 'registers:\n  Emma: "private"\n' }),
+    'stories/01_book/chapters/02_two.md': chapter({ num: 2, date: '2026-10-01', extra: 'registers:\n  Emma: "public"\n' }),
+    'stories/01_book/chapters/03_three.md': chapter({ num: 3, date: '2026-10-01', extra: 'registers:\n  Emma: "under-pressure"\n' }),
+  };
+
+  test('without a chapter, the date alone lets in every chapter on that day', () => {
+    withUniverse(files, (root) => {
+      const { bundle } = pinakes.context(root, 'Emma', '2026-10-01');
+      assert.ok(bundle);
+      assert.deepEqual(bundle.history.scenes.map((s) => s.id), ['scene.book1.ch1', 'scene.book1.ch2', 'scene.book1.ch3']);
+    });
+  });
+
+  test('with a chapter, nothing from that chapter on reaches history, and no later state', () => {
+    withUniverse(files, (root) => {
+      const { bundle, errors } = pinakes.context(root, 'Emma', '2026-10-01', { story: '01_book', chapter: 2 });
+      assert.deepEqual(errors, []);
+      assert.ok(bundle);
+      assert.deepEqual(bundle.history.scenes.map((s) => s.id), ['scene.book1.ch1']);
+      assert.deepEqual(bundle.short.map((s) => s.register), ['public']);
+    });
+  });
+
+  test('a scene brief cuts by its chapter', () => {
+    withUniverse(files, (root) => {
+      const { bundles, errors } = pinakes.briefBundles(root, {
+        story: '01_book',
+        chapter: 2,
+        asOf: '2026-10-01',
+        characters: ['Emma'],
+        sceneSetup: 'Emma opens the door.',
+      });
+      assert.deepEqual(errors, []);
+      assert.doesNotMatch(bundles[0].contextMarkdown, /Chapter 3|under-pressure/);
+      assert.match(bundles[0].contextMarkdown, /Chapter 1/);
+    });
+  });
+
+  test('a chapter without a story to place it fails closed', () => {
+    withUniverse(files, (root) => {
+      const { bundle, errors } = pinakes.context(root, 'Emma', '2026-10-01', { chapter: 2 });
+      assert.equal(bundle, undefined);
+      assert.match(errors.join('\n'), /needs the story/);
     });
   });
 });

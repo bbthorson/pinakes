@@ -88,6 +88,7 @@ const SCENE_TOOLS: McpToolDefinition[] = [
         character: { type: 'string', description: 'Character registry name or id' },
         asOf: { type: 'string', description: 'Story date, YYYY-MM-DD' },
         story: { type: 'string', description: 'Optional story directory or book key for guest stubs' },
+        chapter: { type: 'integer', description: 'Optional chapter being drafted (needs story): leaves out that chapter and later ones, even on the same date' },
         format: { type: 'string', enum: ['markdown', 'json'], default: 'markdown' },
       },
       required: ['character', 'asOf'],
@@ -285,6 +286,7 @@ export class PinakesMcpServer {
         const res = context(universe, String(args.character), String(args.asOf), {
           fullState,
           story: args.story ? String(args.story) : undefined,
+          chapter: args.chapter !== undefined ? Number(args.chapter) : undefined,
         });
         if (!res.bundle) return errText(res.errors.join('\n'));
         return okText(

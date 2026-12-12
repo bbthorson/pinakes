@@ -69,6 +69,7 @@ export function buildSceneBriefBundles(root, config, registry, engine, records, 
             fullState: false,
             story: req.story,
             registryFallback: true,
+            chapter: req.chapter,
         });
         if (!res.bundle) {
             errors.push(...res.errors);
