@@ -128,6 +128,7 @@ const SCENE_TOOLS: McpToolDefinition[] = [
         floor: { type: 'number' },
         temperature: { type: 'number' },
         beatType: { type: 'string' },
+        scene: { type: 'string', description: 'Scene id added to the seed, so two scenes on one date draw apart' },
         reroll: { type: ['string', 'number'] },
       },
       required: ['brief'],
@@ -144,7 +145,8 @@ const SCENE_TOOLS: McpToolDefinition[] = [
         sceneSetup: { type: 'string' },
         winningMoves: {
           type: 'array',
-          description: 'Array of { character, move } objects',
+          description:
+            "Array of { character, move, presence? } objects. presence 'remote' (a group chat, a call) also strips the physical tell",
           items: { type: 'object' },
         },
         writingGuidePath: { type: 'string' },
@@ -314,6 +316,7 @@ export class PinakesMcpServer {
           floor: args.floor !== undefined ? Number(args.floor) : undefined,
           temperature: args.temperature !== undefined ? Number(args.temperature) : undefined,
           beatType: args.beatType ? String(args.beatType) : undefined,
+          scene: args.scene ? String(args.scene) : undefined,
           reroll: args.reroll,
         });
         if (!outcome.ok || !outcome.log) return errText(outcome.error ?? 'Sampling failed.');

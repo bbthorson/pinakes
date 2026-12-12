@@ -19,6 +19,14 @@ import {
   sampleBrief,
   sampleBriefs,
   sceneRun,
+  runScene,
+  SCENE_STAGES,
+  createWriterClient,
+  estimateMoves,
+  renderEstimateMarkdown,
+  resolveWriterSettings,
+  writeCharacterMoves,
+  collectConstraintRules,
   renumber,
   composeNarrator,
   renderNarratorBundleMarkdown,
@@ -35,6 +43,7 @@ import {
   type CharacterBrief,
   type Diagnostic,
   type McpMode,
+  type SceneStage,
   type SampleRollLog,
   type TemporalLens,
   type WinningCharacterMove,
@@ -199,38 +208,16 @@ program
     }
   });
 
-program
+const briefCommand = program
   .command('brief')
-  .description('Assemble Scene-Mode 3-Move Character Brief prompt bundles (information firewall enforced)')
-  .requiredOption('-s, --story <name>', 'Story directory name or book key')
-  .requiredOption('-c, --chapter <num>', 'Target chapter number')
-  .requiredOption('--as-of <date>', 'Story date, YYYY-MM-DD')
-  .requiredOption('--characters <list>', 'Comma-separated list of characters in the scene')
-  .option('--setup <file>', 'Markdown/text file describing the immediate scene setup')
-  .option('--setup-text <text>', 'Inline scene setup text')
-  .option('--beat-type <type>', 'Optional beat type for briefRouting (e.g. banter, plot-pivot, snap-reaction)')
-  .option('-r, --root <path>', 'Project root directory', process.cwd())
+  .description('Assemble Scene-Mode 3-Move Character Brief prompt bundles (information firewall enforced)');
+addBriefOptions(briefCommand)
   .option('--json', 'Emit bundles as JSON instead of Markdown')
   .option('-o, --out <dir>', 'Write one file per character into this directory')
   .action((options) => {
     const root = path.resolve(options.root);
     try {
-      const sceneSetup = options.setup
-        ? fs.readFileSync(path.resolve(options.setup), 'utf-8')
-        : (options.setupText ?? '');
-      const characters = String(options.characters)
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-
-      const { bundles, errors } = briefBundles(root, {
-        story: options.story,
-        chapter: isNaN(Number(options.chapter)) ? options.chapter : Number(options.chapter),
-        asOf: options.asOf,
-        characters,
-        sceneSetup,
-        beatType: options.beatType,
-      });
+      const { bundles, errors } = briefBundles(root, briefRequestFrom(options));
 
       if (errors.length > 0) {
         for (const e of errors) console.error(`Error: ${e}`);
@@ -259,17 +246,12 @@ program
     }
   });
 
-program
+const sampleCommand = program
   .command('sample')
   .description('Score and deterministically sample winning move(s) from a 3-Move Character Brief JSON, array, or directory')
   .requiredOption('-b, --brief <path>', 'Path to a brief JSON file, multi-character JSON array, or directory of brief JSONs')
-  .option('--probs <pA,pB,pC>', 'Manual raw probabilities for A,B,C (skips scorer call)')
-  .option('--scorer <provider>', 'Scorer override: clef | clef-flash | llm | mock')
-  .option('--setup <file>', 'Optional scene setup file (passed to scorer)')
-  .option('--floor <num>', 'Plausibility floor (default from pinakes.yaml or 0.08)')
-  .option('--temp <num>', 'Sampling temperature (default from pinakes.yaml or 0.85)')
-  .option('--beat-type <type>', 'Beat type key for per-beat temperature lookup')
-  .option('--reroll <token>', 'Optional reroll token appended to the SHA-256 seed')
+  .option('--setup <file>', 'Optional scene setup file (passed to scorer)');
+addSamplingOptions(sampleCommand)
   .option('--log <path>', 'Write SampleRollLog JSON to this file (single brief) or directory (one roll log per character)')
   .option('-r, --root <path>', 'Project root directory', process.cwd())
   .action(async (options) => {
@@ -283,15 +265,7 @@ program
         : undefined;
       const sceneSetup = options.setup ? fs.readFileSync(path.resolve(options.setup), 'utf-8') : '';
 
-      const sampleOpts = {
-        rawProbs,
-        scorer,
-        sceneSetup,
-        floor: options.floor !== undefined ? Number(options.floor) : undefined,
-        temperature: options.temp !== undefined ? Number(options.temp) : undefined,
-        beatType: options.beatType,
-        reroll: options.reroll,
-      };
+      const sampleOpts = { rawProbs, scorer, sceneSetup, ...samplingFrom(options) };
 
       if (!multi) {
         const outcome = await sampleBrief(universe, briefs[0], sampleOpts);
@@ -341,20 +315,16 @@ program
     }
   });
 
-program
+const sceneRunCommand = program
   .command('scene-run')
   .description('Chain sample -> compose in one invocation from a brief JSON, multi-character array, or directory')
   .requiredOption('-b, --brief <path>', 'Path to a brief JSON file, multi-character JSON array, or directory of brief JSONs')
   .requiredOption('--pov <character>', 'POV character (receives full interiority; all others stripped to observable surface)')
-  .option('--probs <pA,pB,pC>', 'Manual raw probabilities for A,B,C (skips scorer call)')
-  .option('--scorer <provider>', 'Scorer override: clef | clef-flash | llm | mock')
   .option('--setup <file>', 'Scene setup file')
   .option('--setup-text <text>', 'Inline scene setup text')
   .option('--writing-guide <file>', 'Path to writing guide (overrides pinakes.yaml)')
-  .option('--floor <num>', 'Plausibility floor (default from pinakes.yaml or 0.08)')
-  .option('--temp <num>', 'Sampling temperature (default from pinakes.yaml or 0.85)')
-  .option('--beat-type <type>', 'Beat type key for per-beat temperature lookup')
-  .option('--reroll <token>', 'Optional reroll token appended to the SHA-256 seed')
+  .option('--remote <list>', 'Comma-separated characters not in the POV character\'s room (no physical tell)');
+addSamplingOptions(sceneRunCommand)
   .option('--log-dir <dir>', 'Optional directory to write one SampleRollLog JSON per character')
   .option('--book <key>', 'Book key metadata override')
   .option('--chapter <num>', 'Chapter number metadata override')
@@ -380,10 +350,8 @@ program
         rawProbs,
         scorer,
         sceneSetup,
-        floor: options.floor !== undefined ? Number(options.floor) : undefined,
-        temperature: options.temp !== undefined ? Number(options.temp) : undefined,
-        beatType: options.beatType,
-        reroll: options.reroll,
+        ...samplingFrom(options),
+        presence: Object.fromEntries(splitList(options.remote).map((n) => [n, 'remote' as const])),
         book: options.book,
         chapter: options.chapter,
         asOf: options.asOf,
@@ -408,6 +376,101 @@ program
         console.error(`Wrote ${options.out}`);
       } else {
         process.stdout.write(output);
+      }
+    } catch (e: any) {
+      console.error(`Error: ${e.message}`);
+      process.exit(1);
+    }
+  });
+
+const movesCommand = program
+  .command('moves')
+  .description('Write each character\'s three moves with the blind move writer (it sees only the brief), or --estimate the cost');
+addBriefOptions(movesCommand)
+  .option('--model <id>', 'Writer model for this run (overrides pinakes.yaml)')
+  .option('--estimate', 'Count tokens and price the run; generate nothing')
+  .option('-o, --out <dir>', 'Write one brief JSON per character into this directory (default: stdout)')
+  .action(async (options) => {
+    const root = path.resolve(options.root);
+    try {
+      const universe = openUniverse(root);
+      const { bundles, errors } = briefBundles(universe, briefRequestFrom(options));
+      if (errors.length > 0) {
+        for (const e of errors) console.error(`Error: ${e}`);
+        process.exit(1);
+      }
+      const client = createWriterClient(universe.config.probabilistic.writer.apiKeyEnv);
+      const items = bundles.map((bundle) => ({
+        bundle,
+        settings: resolveWriterSettings(universe.config, bundle, { model: options.model }),
+      }));
+      if (options.estimate) {
+        process.stdout.write(renderEstimateMarkdown(await estimateMoves(client, items)));
+        return;
+      }
+      const rules = collectConstraintRules(universe.config);
+      const briefs: CharacterBrief[] = [];
+      let failed = false;
+      for (const { bundle, settings } of items) {
+        const res = await writeCharacterMoves(client, bundle, settings, rules);
+        if (res.usage) {
+          const cost = res.usage.cost !== undefined ? `, $${res.usage.cost.toFixed(4)}` : '';
+          console.error(`${bundle.character.displayName}: ${res.model}, ${res.usage.inputTokens} in / ${res.usage.outputTokens} out${cost}`);
+        }
+        if (!res.ok || !res.brief) {
+          console.error(`Error: ${res.error}`);
+          failed = true;
+          continue;
+        }
+        briefs.push(res.brief);
+        if (options.out) {
+          const outDir = path.resolve(options.out);
+          fs.mkdirSync(outDir, { recursive: true });
+          const file = path.join(outDir, `${slugifyCharacter(res.brief.character)}.json`);
+          fs.writeFileSync(file, JSON.stringify(res.brief, null, 2) + '\n', 'utf-8');
+          console.error(`Wrote ${file}`);
+        }
+      }
+      if (!options.out) process.stdout.write(JSON.stringify(briefs, null, 2) + '\n');
+      if (failed) process.exit(1);
+    } catch (e: any) {
+      console.error(`Error: ${e.message}`);
+      process.exit(1);
+    }
+  });
+
+program
+  .command('scene <file>')
+  .description('Run a scene file\'s stages (brief, moves, sample, compose), writing each stage\'s files next to it')
+  .option('--stage <stage>', `One stage, or all: ${['all', ...SCENE_STAGES].join(' | ')}`, 'all')
+  .option('--model <id>', 'Writer model for this run (overrides the scene file and pinakes.yaml)')
+  .option('--estimate', 'Build the briefs, then count tokens and price the moves stage; generate nothing')
+  .option('-r, --root <path>', 'Project root directory', process.cwd())
+  .action(async (file, options) => {
+    const root = path.resolve(options.root);
+    try {
+      const stage = String(options.stage);
+      if (stage !== 'all' && !(SCENE_STAGES as readonly string[]).includes(stage)) {
+        console.error(`Error: --stage must be one of ${['all', ...SCENE_STAGES].join(', ')}.`);
+        process.exit(1);
+      }
+      const res = await runScene({
+        universe: openUniverse(root),
+        scenePath: path.resolve(file),
+        stages: options.estimate ? [] : stage === 'all' ? undefined : [stage as SceneStage],
+        estimate: Boolean(options.estimate),
+        model: options.model,
+      });
+      for (const w of res.warnings) console.error(`Warning: ${w}`);
+      for (const w of res.written) console.error(`Wrote ${w}`);
+      if (res.estimate) process.stdout.write(renderEstimateMarkdown(res.estimate));
+      if (res.manifest?.totals) {
+        const t = res.manifest.totals;
+        console.error(`Writer: ${t.inputTokens} in / ${t.outputTokens} out${t.cost !== undefined ? `, $${t.cost.toFixed(4)}` : ''}`);
+      }
+      if (!res.ok) {
+        for (const e of res.errors) console.error(`Error: ${e}`);
+        process.exit(1);
       }
     } catch (e: any) {
       console.error(`Error: ${e.message}`);
@@ -745,6 +808,63 @@ for (let i = 0; i < normalizedArgv.length - 1; i++) {
 }
 
 program.parse(normalizedArgv);
+
+/** The flags that say which scene a brief is for: shared by `brief` and `moves`. */
+function addBriefOptions(cmd: Command): Command {
+  return cmd
+    .requiredOption('-s, --story <name>', 'Story directory name or book key')
+    .requiredOption('-c, --chapter <num>', 'Target chapter number')
+    .requiredOption('--as-of <date>', 'Story date, YYYY-MM-DD')
+    .requiredOption('--characters <list>', 'Comma-separated list of characters in the scene')
+    .option('--setup <file>', 'Markdown/text file describing the immediate scene setup')
+    .option('--setup-text <text>', 'Inline scene setup text')
+    .option('--beat-type <type>', 'Optional beat type for briefRouting (e.g. banter, plot-pivot, snap-reaction)')
+    .option('-r, --root <path>', 'Project root directory', process.cwd());
+}
+
+function briefRequestFrom(options: any) {
+  const sceneSetup = options.setup
+    ? fs.readFileSync(path.resolve(options.setup), 'utf-8')
+    : (options.setupText ?? '');
+  return {
+    story: options.story,
+    chapter: isNaN(Number(options.chapter)) ? options.chapter : Number(options.chapter),
+    asOf: options.asOf,
+    characters: splitList(options.characters),
+    sceneSetup,
+    beatType: options.beatType,
+  };
+}
+
+/** The flags that steer a draw: shared by `sample` and `scene-run`. */
+function addSamplingOptions(cmd: Command): Command {
+  return cmd
+    .option('--probs <pA,pB,pC>', 'Manual raw probabilities for A,B,C (skips scorer call)')
+    .option('--scorer <provider>', 'Scorer override: clef | clef-flash | llm | mock')
+    .option('--floor <num>', 'Plausibility floor (default from pinakes.yaml or 0.08)')
+    .option('--temp <num>', 'Sampling temperature (default from pinakes.yaml or 0.85)')
+    .option('--beat-type <type>', 'Beat type key for per-beat temperature lookup')
+    .option('--scene <id>', 'Scene id added to the SHA-256 seed, so two scenes on one date draw apart')
+    .option('--reroll <token>', 'Optional reroll token appended to the SHA-256 seed');
+}
+
+function samplingFrom(options: any) {
+  return {
+    floor: options.floor !== undefined ? Number(options.floor) : undefined,
+    temperature: options.temp !== undefined ? Number(options.temp) : undefined,
+    beatType: options.beatType as string | undefined,
+    scene: options.scene as string | undefined,
+    reroll: options.reroll as string | undefined,
+  };
+}
+
+function splitList(raw: unknown): string[] {
+  if (raw === undefined || raw === null) return [];
+  return String(raw)
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 function parseProbsOption(raw: unknown): { A: number; B: number; C: number } | undefined {
   if (!raw) return undefined;

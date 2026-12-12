@@ -510,6 +510,35 @@ export declare const ConfigSchema: z.ZodObject<{
                 reasoningEffort?: "none" | "low" | "medium" | "high" | undefined;
             } | undefined;
         }>>;
+        /**
+         * The move writer `pinakes moves` and `pinakes scene` call. It gets the
+         * character's brief prompt and nothing else, so it can't see the plan.
+         * `model` and `effort` give way to a matching `briefRouting` rule, and
+         * `--model` overrides all of them. No key in `apiKeyEnv` fails closed.
+         */
+        writer: z.ZodDefault<z.ZodObject<{
+            provider: z.ZodDefault<z.ZodEnum<["anthropic"]>>;
+            model: z.ZodDefault<z.ZodString>;
+            effort: z.ZodDefault<z.ZodEnum<["low", "medium", "high", "xhigh", "max"]>>;
+            apiKeyEnv: z.ZodDefault<z.ZodString>;
+            maxTokens: z.ZodDefault<z.ZodNumber>;
+            /** Server-side refusal fallback (`fallbacks: "default"`). */
+            fallbacks: z.ZodDefault<z.ZodBoolean>;
+        }, "strip", z.ZodTypeAny, {
+            provider: "anthropic";
+            model: string;
+            effort: "low" | "medium" | "high" | "xhigh" | "max";
+            apiKeyEnv: string;
+            maxTokens: number;
+            fallbacks: boolean;
+        }, {
+            provider?: "anthropic" | undefined;
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+            apiKeyEnv?: string | undefined;
+            maxTokens?: number | undefined;
+            fallbacks?: boolean | undefined;
+        }>>;
         escalation: z.ZodDefault<z.ZodObject<{
             lowConfidence: z.ZodDefault<z.ZodNumber>;
             highConfidence: z.ZodDefault<z.ZodNumber>;
@@ -709,6 +738,14 @@ export declare const ConfigSchema: z.ZodObject<{
                 reasoningEffort?: "none" | "low" | "medium" | "high" | undefined;
             };
         };
+        writer: {
+            provider: "anthropic";
+            model: string;
+            effort: "low" | "medium" | "high" | "xhigh" | "max";
+            apiKeyEnv: string;
+            maxTokens: number;
+            fallbacks: boolean;
+        };
         escalation: {
             lowConfidence: number;
             highConfidence: number;
@@ -788,6 +825,14 @@ export declare const ConfigSchema: z.ZodObject<{
                 model?: string | undefined;
                 reasoningEffort?: "none" | "low" | "medium" | "high" | undefined;
             } | undefined;
+        } | undefined;
+        writer?: {
+            provider?: "anthropic" | undefined;
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+            apiKeyEnv?: string | undefined;
+            maxTokens?: number | undefined;
+            fallbacks?: boolean | undefined;
         } | undefined;
         escalation?: {
             lowConfidence?: number | undefined;
@@ -948,6 +993,14 @@ export declare const ConfigSchema: z.ZodObject<{
                 reasoningEffort?: "none" | "low" | "medium" | "high" | undefined;
             };
         };
+        writer: {
+            provider: "anthropic";
+            model: string;
+            effort: "low" | "medium" | "high" | "xhigh" | "max";
+            apiKeyEnv: string;
+            maxTokens: number;
+            fallbacks: boolean;
+        };
         escalation: {
             lowConfidence: number;
             highConfidence: number;
@@ -1095,6 +1148,14 @@ export declare const ConfigSchema: z.ZodObject<{
                 model?: string | undefined;
                 reasoningEffort?: "none" | "low" | "medium" | "high" | undefined;
             } | undefined;
+        } | undefined;
+        writer?: {
+            provider?: "anthropic" | undefined;
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+            apiKeyEnv?: string | undefined;
+            maxTokens?: number | undefined;
+            fallbacks?: boolean | undefined;
         } | undefined;
         escalation?: {
             lowConfidence?: number | undefined;

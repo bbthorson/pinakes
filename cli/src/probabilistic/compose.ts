@@ -7,6 +7,8 @@
  * - Every non-POV character has `notice`, `holdBack`, and `tactic` stripped
  *   before serialization so the Narrator sees ONLY their observable surface
  *   (`say` + `physicalTell`).
+ * - A `remote` non-POV character (in a group chat, on the phone) also loses
+ *   `physicalTell`: the POV character can't see them, only what they send.
  */
 import path from 'path';
 import { nodeFS, type UniverseFS } from '../fs.js';
@@ -15,12 +17,15 @@ import type {
   NarratorHandoffBundle,
   ObservableCharacterMove,
   PovCharacterMove,
+  Presence,
 } from './schemas.js';
 
 export interface WinningCharacterMove {
   character: string;
   characterId?: string;
   move: CharacterMove;
+  /** Defaults to `in-room`. */
+  presence?: Presence;
 }
 
 export interface ComposeNarratorOptions {
@@ -42,6 +47,10 @@ export const DEFAULT_NARRATOR_GUIDANCE: readonly string[] = [
   'Respect the observable surface: convey non-POV hesitation, deflection, or subtext solely through phrasing, timing, and physical tells as perceived by the POV character.',
 ];
 
+/** Added to the guidance when any non-POV character is remote. */
+export const REMOTE_PRESENCE_GUIDANCE =
+  'Remote characters are rendered only through what the medium shows: words, timing, typing indicators. They have no physical tell, because the POV character cannot see them.';
+
 function sameCharacter(a: string, b: string, aId?: string): boolean {
   const norm = (s: string) => s.trim().toLowerCase();
   if (norm(a) === norm(b)) return true;
@@ -52,14 +61,17 @@ function sameCharacter(a: string, b: string, aId?: string): boolean {
 /**
  * Strips non-observable fields (`notice`, `holdBack`, `tactic`) from a non-POV
  * character's winning move. Returns a fresh object containing strictly
- * `{ character, characterId?, say, physicalTell }`.
+ * `{ character, characterId?, say, physicalTell }`. A `remote` character's
+ * `physicalTell` is emptied too, and the entry is marked `presence: 'remote'`.
  */
 export function stripToObservableSurface(entry: WinningCharacterMove): ObservableCharacterMove {
+  const remote = entry.presence === 'remote';
   return {
     character: entry.character,
     ...(entry.characterId ? { characterId: entry.characterId } : {}),
     say: entry.move.say,
-    physicalTell: entry.move.physicalTell,
+    physicalTell: remote ? '' : entry.move.physicalTell,
+    ...(remote ? { presence: 'remote' as const } : {}),
   };
 }
 
@@ -126,7 +138,11 @@ export function composeNarratorBundle(options: ComposeNarratorOptions): {
       pov,
       others,
       ...(writingGuide ? { writingGuide } : {}),
-      narratorGuidance: [...DEFAULT_NARRATOR_GUIDANCE, ...(options.extraGuidance ?? [])],
+      narratorGuidance: [
+        ...DEFAULT_NARRATOR_GUIDANCE,
+        ...(others.some((o) => o.presence === 'remote') ? [REMOTE_PRESENCE_GUIDANCE] : []),
+        ...(options.extraGuidance ?? []),
+      ],
     },
   };
 }
@@ -157,9 +173,14 @@ export function renderNarratorBundleMarkdown(bundle: NarratorHandoffBundle): str
     out.push('_No other characters in this scene._', '');
   } else {
     for (const other of bundle.others) {
-      out.push(`### ${other.character}`, '');
-      out.push(`- **Say:** ${other.say}`);
-      out.push(`- **Physical Tell:** ${other.physicalTell}`, '');
+      if (other.presence === 'remote') {
+        out.push(`### ${other.character} (remote)`, '');
+        out.push(`- **Say:** ${other.say}`, '');
+      } else {
+        out.push(`### ${other.character}`, '');
+        out.push(`- **Say:** ${other.say}`);
+        out.push(`- **Physical Tell:** ${other.physicalTell}`, '');
+      }
     }
   }
 

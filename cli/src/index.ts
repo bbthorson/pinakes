@@ -57,41 +57,52 @@ export {
   type VadVector,
 } from './compiler/affect.js';
 
-/**
- * A loaded universe. Open one when making several calls against the same
- * root, so the config and registry are read once; every function also
- * accepts a root path and opens it itself.
- */
-export interface Universe {
-  /** Absolute path to the universe root. */
-  root: string;
-  config: Config;
-  registry: Registry;
-  engine: LinterEngine;
-}
-
-type UniverseInput = string | Universe;
-
-/** Reads `pinakes.yaml` and the registry. Throws if the config is missing or invalid. */
-export function openUniverse(root: string, ufs: UniverseFS = nodeFS): Universe {
-  const abs = path.resolve(root);
-  const { config } = loadConfig(abs, ufs);
-  const registry = new Registry(abs, config.paths.registry, config.paths.nonEntities, ufs);
-  return { root: abs, config, registry, engine: new LinterEngine(abs, config, registry, ufs) };
-}
-
-/**
- * Opens a universe entirely in memory from a `{ relativePath: fileContent }`
- * snapshot (for example, a GitHub repo snapshot cached in Cloudflare R2).
- */
-export function openMemoryUniverse(files: Record<string, string>, root = '/universe'): Universe {
-  const mem = new MemoryFS(files, root);
-  return openUniverse(mem.root, mem);
-}
-
-function open(input: UniverseInput): Universe {
-  return typeof input === 'string' ? openUniverse(input) : input;
-}
+import { codexRelativeTimeDiagnostics } from './linter/codex-time.js';
+import { openUniverse, openMemoryUniverse, openInput as open, type Universe, type UniverseInput } from './universe.js';
+export { openUniverse, openMemoryUniverse, type Universe };
+export {
+  briefBundles,
+  sampleBrief,
+  sampleBriefs,
+  sceneRun,
+  composeNarrator,
+  type SampleBriefOptions,
+  type SampleBriefsResult,
+  type SceneRunOptions,
+  type SceneRunResult,
+  SceneSpecSchema,
+  SCENE_STAGES,
+  REMOTE_SETUP_NOTE,
+  runScene,
+  loadSceneSpec,
+  characterSlug,
+  type SceneSpec,
+  type SceneStage,
+  type SceneManifest,
+  type SceneManifestEntry,
+  type RunSceneOptions,
+  type RunSceneResult,
+} from './probabilistic/scene.js';
+export {
+  MODEL_PRICES,
+  PRICES_CHECKED,
+  ESTIMATED_OUTPUT_TOKENS,
+  MOVES_OUTPUT_SCHEMA,
+  createWriterClient,
+  estimateMoves,
+  priceFor,
+  renderEstimateMarkdown,
+  resolveWriterSettings,
+  writeCharacterMoves,
+  type EstimateLine,
+  type ModelPrice,
+  type MovesEstimate,
+  type WriteMovesResult,
+  type WriterClient,
+  type WriterEffort,
+  type WriterSettings,
+  type WriterUsage,
+} from './probabilistic/writer.js';
 
 export interface LintResult {
   diagnostics: Diagnostic[];
@@ -108,6 +119,7 @@ export function lint(input: UniverseInput): LintResult {
   // set in memory (nothing is written) and take its stretch and affect findings.
   const { stretchFindings, affectFindings } = compileProject(u.root, u.config, u.registry, u.engine, { write: false });
   diagnostics.push(...stretchFindings, ...affectFindings);
+  diagnostics.push(...codexRelativeTimeDiagnostics(u.root, u.config, u.registry, u.engine));
 
   if (u.config.paths.rules) {
     const customRules = new YamlRulesLoader(u.root, u.config.paths.rules);
@@ -259,6 +271,7 @@ import {
   type NarratorHandoffBundle,
   type ObservableCharacterMove,
   type PovCharacterMove,
+  type Presence,
   type ReasoningEffort,
   type SampleRollLog,
   type SecretConstraintRule,
@@ -285,6 +298,7 @@ import {
 } from './probabilistic/sampler.js';
 import {
   DEFAULT_NARRATOR_GUIDANCE,
+  REMOTE_PRESENCE_GUIDANCE,
   composeNarratorBundle,
   renderNarratorBundleMarkdown,
   stripToObservableSurface,
@@ -394,6 +408,7 @@ export {
   sampleCharacterMove,
   // POV-locked narrator handoff
   DEFAULT_NARRATOR_GUIDANCE,
+  REMOTE_PRESENCE_GUIDANCE,
   composeNarratorBundle,
   stripToObservableSurface,
   renderNarratorBundleMarkdown,
@@ -444,6 +459,7 @@ export type {
   SampleRollLog,
   ObservableCharacterMove,
   PovCharacterMove,
+  Presence,
   NarratorHandoffBundle,
   SceneBriefRequest,
   CharacterBriefPromptBundle,
@@ -499,207 +515,10 @@ export function firstAppearances(input: UniverseInput): EntityFirstAppearance[] 
   return buildFirstAppearanceLedgerFromEngine(u.registry, u.engine);
 }
 
-/** Assembles Scene-Mode 3-Move Character Brief prompt bundles with the information firewall enforced. */
-export function briefBundles(
-  input: UniverseInput,
-  request: Omit<SceneBriefRequest, 'book'> & { book?: string }
-): BuildSceneBriefsResult {
-  const u = open(input);
-  const { records } = compileProject(u.root, u.config, u.registry, u.engine, { write: false });
-  const needle = request.story.toLowerCase();
-  const matchedStory = u.engine
-    .getStories()
-    .find((s) => path.basename(s).toLowerCase().includes(needle) || getBookKeyFromDir(s) === needle);
-  const book = request.book ?? (matchedStory ? getBookKeyFromDir(matchedStory) : request.story);
-  return buildSceneBriefBundles(u.root, u.config, u.registry, u.engine, records, { ...request, book });
-}
-
-export interface SampleBriefOptions {
-  /** Manual raw probabilities; if omitted, `scorer` is used. */
-  rawProbs?: Record<MoveId, number>;
-  scorer?: DecisionScorer;
-  sceneSetup?: string;
-  story?: string;
-  floor?: number;
-  temperature?: number;
-  beatType?: string;
-  reroll?: string | number;
-  extraConstraints?: SecretConstraintRule[];
-}
-
-/**
- * Evaluates pre-sampling constraints (deterministic + optional semantic Clef gates),
- * scores candidate moves when a scorer is provided, and draws deterministically.
- */
-export async function sampleBrief(
-  input: UniverseInput,
-  brief: CharacterBrief,
-  options: SampleBriefOptions = {}
-): Promise<SampleOutcome> {
-  const u = open(input);
-  const validated = CharacterBriefSchema.parse(brief);
-  const rules = collectConstraintRules(u.config, options.extraConstraints);
-  const detMask = evaluateDeterministicMask(validated, rules);
-
-  let rawProbs = options.rawProbs;
-  let scorerName = 'manual';
-  const combinedMask: Record<MoveId, MoveMaskResult> = {
-    A: { ...detMask.A, reasons: [...detMask.A.reasons] },
-    B: { ...detMask.B, reasons: [...detMask.B.reasons] },
-    C: { ...detMask.C, reasons: [...detMask.C.reasons] },
-  };
-
-  if (!rawProbs) {
-    const scorer = options.scorer ?? createDecisionScorer(u.config);
-    scorerName = scorer.name;
-    const { records } = compileProject(u.root, u.config, u.registry, u.engine, { write: false });
-    const ctxRes = buildContext(u.root, u.config, u.registry, u.engine, records, validated.character, validated.asOf, {
-      fullState: false,
-      story: options.story ?? validated.book,
-    });
-    const ctxMd = ctxRes.bundle ? renderMarkdown(ctxRes.bundle) : `Character: ${validated.character}`;
-    const scored = await scoreBriefWithScorer(scorer, validated, {
-      contextMarkdown: ctxMd,
-      sceneSetup: options.sceneSetup ?? '',
-      constraints: rules,
-      leakThreshold: u.config.probabilistic.escalation.leakThreshold,
-    });
-    rawProbs = scored.rawProbs;
-    for (const id of MOVE_IDS) {
-      const sem = scored.semanticMask[id];
-      if (sem?.masked) {
-        combinedMask[id].masked = true;
-        combinedMask[id].reasons.push(...sem.reasons);
-      }
-    }
-  }
-
-  const beatType = options.beatType ?? validated.beatType;
-  const samplingCfg = u.config.probabilistic.sampling;
-  const temperature =
-    options.temperature ??
-    (beatType && samplingCfg.beatTemperatures[beatType] !== undefined
-      ? samplingCfg.beatTemperatures[beatType]
-      : samplingCfg.temperature);
-
-  return sampleCharacterMove(validated, {
-    rawProbs,
-    mask: combinedMask,
-    floor: options.floor ?? samplingCfg.floor,
-    temperature,
-    reroll: options.reroll,
-    scorer: scorerName,
-  });
-}
-
-export interface SampleBriefsResult {
-  outcomes: { brief: CharacterBrief; outcome: SampleOutcome }[];
-  logs: SampleRollLog[];
-  errors: string[];
-}
-
-/**
- * Samples a batch of 3-Move Character Briefs in a single invocation,
- * preserving deterministic per-character seeds and returning all roll logs.
- */
-export async function sampleBriefs(
-  input: UniverseInput,
-  briefs: CharacterBrief[],
-  options: SampleBriefOptions = {}
-): Promise<SampleBriefsResult> {
-  const u = open(input);
-  const outcomes: { brief: CharacterBrief; outcome: SampleOutcome }[] = [];
-  const logs: SampleRollLog[] = [];
-  const errors: string[] = [];
-
-  for (const raw of briefs) {
-    const validated = CharacterBriefSchema.parse(raw);
-    const outcome = await sampleBrief(u, validated, options);
-    outcomes.push({ brief: validated, outcome });
-    if (outcome.ok && outcome.log) {
-      logs.push(outcome.log);
-    } else {
-      errors.push(`${validated.character}: ${outcome.error ?? 'Sampling failed.'}`);
-    }
-  }
-
-  return { outcomes, logs, errors };
-}
-
-export interface SceneRunOptions extends SampleBriefOptions {
-  povCharacter: string;
-  book?: string;
-  chapter?: number | string;
-  asOf?: string;
-  writingGuidePath?: string;
-}
-
-export interface SceneRunResult {
-  logs: SampleRollLog[];
-  bundle?: NarratorHandoffBundle;
-  errors: string[];
-}
-
-/**
- * Chains `sampleBriefs` -> `composeNarrator` in a single Scene-Mode ensemble
- * invocation, enforcing the POV-locked narrator handoff firewall.
- */
-export async function sceneRun(
-  input: UniverseInput,
-  briefs: CharacterBrief[],
-  options: SceneRunOptions
-): Promise<SceneRunResult> {
-  const u = open(input);
-  if (briefs.length === 0) {
-    return { logs: [], errors: ['sceneRun requires at least one character brief.'] };
-  }
-  const sampled = await sampleBriefs(u, briefs, options);
-  if (sampled.errors.length > 0) {
-    return { logs: sampled.logs, errors: sampled.errors };
-  }
-
-  const winningMoves: WinningCharacterMove[] = sampled.outcomes.map(({ brief, outcome }) => ({
-    character: brief.character,
-    move: outcome.log!.chosenMove,
-  }));
-
-  const first = sampled.outcomes[0].brief;
-  const composed = composeNarrator(u, {
-    book: options.book ?? first.book,
-    chapter: options.chapter ?? first.chapter,
-    asOf: options.asOf ?? first.asOf,
-    povCharacter: options.povCharacter,
-    sceneSetup: options.sceneSetup ?? '',
-    winningMoves,
-    writingGuidePath: options.writingGuidePath,
-  });
-
-  return {
-    logs: sampled.logs,
-    bundle: composed.bundle,
-    errors: composed.errors,
-  };
-}
-
 /** Safely shifts chapter filenames, frontmatter `chapter:` numbers, and `#/### Chapter <Word>` headings. */
 export function renumber(input: UniverseInput, options: RenumberOptions): RenumberResult {
   const u = open(input);
   return renumberChapters(u.root, u.engine, options);
-}
-
-/** Assembles a POV-locked Single Narrator Pen Handoff bundle. */
-export function composeNarrator(
-  input: UniverseInput,
-  options: Omit<ComposeNarratorOptions, 'projectRoot' | 'ufs'>
-): { bundle?: NarratorHandoffBundle; errors: string[] } {
-  const u = open(input);
-  const writingGuidePath = options.writingGuidePath ?? u.config.probabilistic.review.paths.writingGuide;
-  return composeNarratorBundle({
-    ...options,
-    writingGuidePath,
-    projectRoot: u.root,
-    ufs: u.engine.ufs,
-  });
 }
 
 /** Assembles deterministic temporal review slices for the 6-lens review board. Never writes to disk. */

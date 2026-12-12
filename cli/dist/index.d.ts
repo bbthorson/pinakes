@@ -1,7 +1,7 @@
 import { type Config } from './config.js';
 import { MemoryFS, nodeFS, type UniverseFS } from './fs.js';
-import { Registry, type RegistryConflict, type RegistryInvalidEntry } from './registry/entities.js';
-import { LinterEngine, type Diagnostic, type ChapterData } from './linter/engine.js';
+import { type RegistryConflict, type RegistryInvalidEntry } from './registry/entities.js';
+import { type Diagnostic, type ChapterData } from './linter/engine.js';
 import { type CompilationReport, type CompilationResult } from './compiler/atproto.js';
 import { type ContextBundle, type CodexSection } from './context/bundle.js';
 import { type ProseReport } from './prose/check.js';
@@ -9,26 +9,10 @@ import { type AffectState, type AffectTraitProblem } from './compiler/affect-dyn
 export { MemoryFS, nodeFS, type UniverseFS };
 export type { Config, Diagnostic, ChapterData, CompilationReport, CompilationResult, ContextBundle, CodexSection, ProseReport, AffectState, AffectTraitProblem, RegistryConflict, RegistryInvalidEntry, };
 export { BUILTIN_BASINS, CORE_AFFECT_LABELS, buildAffectVocabulary, classifyAttractorBasin, formatAffectPromptInjection, getBehavioralDirectives, normalizeAffectLabel, parseAffectDeclaration, resolveAffectLabel, type AffectDeclaration, type AffectLabelConfig, type BasinBounds, type BasinConfig, type BuiltinBasin, type ScaledVad, type VadVector, } from './compiler/affect.js';
-/**
- * A loaded universe. Open one when making several calls against the same
- * root, so the config and registry are read once; every function also
- * accepts a root path and opens it itself.
- */
-export interface Universe {
-    /** Absolute path to the universe root. */
-    root: string;
-    config: Config;
-    registry: Registry;
-    engine: LinterEngine;
-}
-type UniverseInput = string | Universe;
-/** Reads `pinakes.yaml` and the registry. Throws if the config is missing or invalid. */
-export declare function openUniverse(root: string, ufs?: UniverseFS): Universe;
-/**
- * Opens a universe entirely in memory from a `{ relativePath: fileContent }`
- * snapshot (for example, a GitHub repo snapshot cached in Cloudflare R2).
- */
-export declare function openMemoryUniverse(files: Record<string, string>, root?: string): Universe;
+import { openUniverse, openMemoryUniverse, type Universe, type UniverseInput } from './universe.js';
+export { openUniverse, openMemoryUniverse, type Universe };
+export { briefBundles, sampleBrief, sampleBriefs, sceneRun, composeNarrator, type SampleBriefOptions, type SampleBriefsResult, type SceneRunOptions, type SceneRunResult, SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, runScene, loadSceneSpec, characterSlug, type SceneSpec, type SceneStage, type SceneManifest, type SceneManifestEntry, type RunSceneOptions, type RunSceneResult, } from './probabilistic/scene.js';
+export { MODEL_PRICES, PRICES_CHECKED, ESTIMATED_OUTPUT_TOKENS, MOVES_OUTPUT_SCHEMA, createWriterClient, estimateMoves, priceFor, renderEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, type EstimateLine, type ModelPrice, type MovesEstimate, type WriteMovesResult, type WriterClient, type WriterEffort, type WriterSettings, type WriterUsage, } from './probabilistic/writer.js';
 export interface LintResult {
     diagnostics: Diagnostic[];
     /** `false` when any diagnostic is an error: the verdict `pinakes lint` exits 1 on. */
@@ -98,10 +82,10 @@ export interface AffectStateAtResult {
  */
 export declare function affectStateAt(input: UniverseInput, character: string, asOf: string): AffectStateAtResult;
 import { filterLedgerBeforeChapter, renderFirstAppearancesMarkdown, type EntityAppearancePoint, type EntityFirstAppearance } from './compiler/first-appearances.js';
-import { CharacterBriefSchema, CharacterMoveSchema, MoveIdSchema, ReasoningEffortSchema, type BriefRouteDecision, type CharacterBrief, type CharacterMove, type HoldUntil, type MoveId, type MoveMaskResult, type NarratorHandoffBundle, type ObservableCharacterMove, type PovCharacterMove, type ReasoningEffort, type SampleRollLog, type SecretConstraintRule } from './probabilistic/schemas.js';
+import { CharacterBriefSchema, CharacterMoveSchema, MoveIdSchema, ReasoningEffortSchema, type BriefRouteDecision, type CharacterBrief, type CharacterMove, type HoldUntil, type MoveId, type MoveMaskResult, type NarratorHandoffBundle, type ObservableCharacterMove, type PovCharacterMove, type Presence, type ReasoningEffort, type SampleRollLog, type SecretConstraintRule } from './probabilistic/schemas.js';
 import { THREE_MOVE_BRIEF_CONTRACT, collectConstraintRules, evaluateDeterministicMask, isConstraintActive, renderCharacterBriefPrompt, resolveBriefRoute, type BuildSceneBriefsResult, type CharacterBriefPromptBundle, type SceneBriefRequest } from './probabilistic/brief.js';
 import { MOVE_IDS, computeSeed, sampleCharacterMove, type SampleOptions, type SampleOutcome, type SeedResult } from './probabilistic/sampler.js';
-import { DEFAULT_NARRATOR_GUIDANCE, composeNarratorBundle, renderNarratorBundleMarkdown, stripToObservableSurface, type ComposeNarratorOptions, type WinningCharacterMove } from './probabilistic/compose.js';
+import { DEFAULT_NARRATOR_GUIDANCE, REMOTE_PRESENCE_GUIDANCE, composeNarratorBundle, renderNarratorBundleMarkdown, stripToObservableSurface, type ComposeNarratorOptions, type WinningCharacterMove } from './probabilistic/compose.js';
 import { CloudflareClefScorer, GenericLlmScorer, MockDecisionScorer, buildClefRequest, clefModelSelector, clefWireIds, createDecisionScorer, parseClefResponse, scoreBriefWithScorer, type BriefScoreResult, type ClefQuestion, type ClefRequestBody, type ClefScorerOptions, type DecisionQuestion, type DecisionScoreRequest, type DecisionScorer, type GenericLlmScorerOptions, type QuestionType, type ScoredAnswer } from './probabilistic/scorer.js';
 import { CalibrationExampleSchema, loadCalibrationJsonl, parseCalibrationJsonl, renderCalibrationMarkdown, runCalibration, type CalibrationBucket, type CalibrationExample, type CalibrationReport, type ScorerCalibrationMetrics } from './probabilistic/calibrate.js';
 import { TEMPORAL_LENSES, numberLines, renderReviewSliceMarkdown, type BuildReviewSlicesOptions, type BuildReviewSlicesResult, type ReviewSlice, type SliceDocument, type TemporalLens } from './review/slices.js';
@@ -109,68 +93,12 @@ import { ReviewFindingSchema, defaultCategoryForLens, mergeReviewFindings, parse
 import { collectAmbiguousTellHits, runProbabilisticLintPrepass, type EscalatedItem, type LensReviewer, type PlantedClue, type ProbabilisticPrepassOptions, type ProbabilisticPrepassResult } from './review/runner.js';
 import { detectWitnessKnowledgeIssues, type PriorChapterWitnessInfo, type TargetCharacterSurface, type WitnessCheckInput } from './review/witness.js';
 import { chapterWordToNumber, numberToChapterWord, type RenumberFileChange, type RenumberOptions, type RenumberResult, type StaleChapterReference } from './renumber.js';
-export { filterLedgerBeforeChapter, renderFirstAppearancesMarkdown, MoveIdSchema, CharacterMoveSchema, CharacterBriefSchema, ReasoningEffortSchema, THREE_MOVE_BRIEF_CONTRACT, collectConstraintRules, evaluateDeterministicMask, isConstraintActive, renderCharacterBriefPrompt, resolveBriefRoute, MOVE_IDS, computeSeed, sampleCharacterMove, DEFAULT_NARRATOR_GUIDANCE, composeNarratorBundle, stripToObservableSurface, renderNarratorBundleMarkdown, CloudflareClefScorer, MockDecisionScorer, GenericLlmScorer, createDecisionScorer, parseClefResponse, buildClefRequest, clefModelSelector, clefWireIds, scoreBriefWithScorer, CalibrationExampleSchema, loadCalibrationJsonl, parseCalibrationJsonl, runCalibration, renderCalibrationMarkdown, TEMPORAL_LENSES, numberLines, renderReviewSliceMarkdown, ReviewFindingSchema, defaultCategoryForLens, parseLineSpan, mergeReviewFindings, renderMergedFindingsMarkdown, collectAmbiguousTellHits, runProbabilisticLintPrepass, detectWitnessKnowledgeIssues, numberToChapterWord, chapterWordToNumber, };
-export type { EntityAppearancePoint, EntityFirstAppearance, MoveId, CharacterMove, CharacterBrief, ReasoningEffort, BriefRouteDecision, HoldUntil, SecretConstraintRule, MoveMaskResult, SampleRollLog, ObservableCharacterMove, PovCharacterMove, NarratorHandoffBundle, SceneBriefRequest, CharacterBriefPromptBundle, BuildSceneBriefsResult, SeedResult, SampleOptions, SampleOutcome, WinningCharacterMove, ComposeNarratorOptions, QuestionType, DecisionQuestion, ScoredAnswer, DecisionScoreRequest, DecisionScorer, ClefScorerOptions, ClefQuestion, ClefRequestBody, GenericLlmScorerOptions, BriefScoreResult, CalibrationExample, CalibrationBucket, ScorerCalibrationMetrics, CalibrationReport, TemporalLens, SliceDocument, ReviewSlice, BuildReviewSlicesOptions, BuildReviewSlicesResult, ReviewLens, FindingSeverity, FindingCategory, ReviewFinding, MergedReviewFinding, ConvergenceCluster, MergedReviewReport, PlantedClue, ProbabilisticPrepassOptions, EscalatedItem, ProbabilisticPrepassResult, LensReviewer, PriorChapterWitnessInfo, TargetCharacterSurface, WitnessCheckInput, RenumberOptions, RenumberFileChange, StaleChapterReference, RenumberResult, };
+export { filterLedgerBeforeChapter, renderFirstAppearancesMarkdown, MoveIdSchema, CharacterMoveSchema, CharacterBriefSchema, ReasoningEffortSchema, THREE_MOVE_BRIEF_CONTRACT, collectConstraintRules, evaluateDeterministicMask, isConstraintActive, renderCharacterBriefPrompt, resolveBriefRoute, MOVE_IDS, computeSeed, sampleCharacterMove, DEFAULT_NARRATOR_GUIDANCE, REMOTE_PRESENCE_GUIDANCE, composeNarratorBundle, stripToObservableSurface, renderNarratorBundleMarkdown, CloudflareClefScorer, MockDecisionScorer, GenericLlmScorer, createDecisionScorer, parseClefResponse, buildClefRequest, clefModelSelector, clefWireIds, scoreBriefWithScorer, CalibrationExampleSchema, loadCalibrationJsonl, parseCalibrationJsonl, runCalibration, renderCalibrationMarkdown, TEMPORAL_LENSES, numberLines, renderReviewSliceMarkdown, ReviewFindingSchema, defaultCategoryForLens, parseLineSpan, mergeReviewFindings, renderMergedFindingsMarkdown, collectAmbiguousTellHits, runProbabilisticLintPrepass, detectWitnessKnowledgeIssues, numberToChapterWord, chapterWordToNumber, };
+export type { EntityAppearancePoint, EntityFirstAppearance, MoveId, CharacterMove, CharacterBrief, ReasoningEffort, BriefRouteDecision, HoldUntil, SecretConstraintRule, MoveMaskResult, SampleRollLog, ObservableCharacterMove, PovCharacterMove, Presence, NarratorHandoffBundle, SceneBriefRequest, CharacterBriefPromptBundle, BuildSceneBriefsResult, SeedResult, SampleOptions, SampleOutcome, WinningCharacterMove, ComposeNarratorOptions, QuestionType, DecisionQuestion, ScoredAnswer, DecisionScoreRequest, DecisionScorer, ClefScorerOptions, ClefQuestion, ClefRequestBody, GenericLlmScorerOptions, BriefScoreResult, CalibrationExample, CalibrationBucket, ScorerCalibrationMetrics, CalibrationReport, TemporalLens, SliceDocument, ReviewSlice, BuildReviewSlicesOptions, BuildReviewSlicesResult, ReviewLens, FindingSeverity, FindingCategory, ReviewFinding, MergedReviewFinding, ConvergenceCluster, MergedReviewReport, PlantedClue, ProbabilisticPrepassOptions, EscalatedItem, ProbabilisticPrepassResult, LensReviewer, PriorChapterWitnessInfo, TargetCharacterSurface, WitnessCheckInput, RenumberOptions, RenumberFileChange, StaleChapterReference, RenumberResult, };
 /** Builds the deterministic First-Appearance Entity Ledger for a universe. Never writes to disk. */
 export declare function firstAppearances(input: UniverseInput): EntityFirstAppearance[];
-/** Assembles Scene-Mode 3-Move Character Brief prompt bundles with the information firewall enforced. */
-export declare function briefBundles(input: UniverseInput, request: Omit<SceneBriefRequest, 'book'> & {
-    book?: string;
-}): BuildSceneBriefsResult;
-export interface SampleBriefOptions {
-    /** Manual raw probabilities; if omitted, `scorer` is used. */
-    rawProbs?: Record<MoveId, number>;
-    scorer?: DecisionScorer;
-    sceneSetup?: string;
-    story?: string;
-    floor?: number;
-    temperature?: number;
-    beatType?: string;
-    reroll?: string | number;
-    extraConstraints?: SecretConstraintRule[];
-}
-/**
- * Evaluates pre-sampling constraints (deterministic + optional semantic Clef gates),
- * scores candidate moves when a scorer is provided, and draws deterministically.
- */
-export declare function sampleBrief(input: UniverseInput, brief: CharacterBrief, options?: SampleBriefOptions): Promise<SampleOutcome>;
-export interface SampleBriefsResult {
-    outcomes: {
-        brief: CharacterBrief;
-        outcome: SampleOutcome;
-    }[];
-    logs: SampleRollLog[];
-    errors: string[];
-}
-/**
- * Samples a batch of 3-Move Character Briefs in a single invocation,
- * preserving deterministic per-character seeds and returning all roll logs.
- */
-export declare function sampleBriefs(input: UniverseInput, briefs: CharacterBrief[], options?: SampleBriefOptions): Promise<SampleBriefsResult>;
-export interface SceneRunOptions extends SampleBriefOptions {
-    povCharacter: string;
-    book?: string;
-    chapter?: number | string;
-    asOf?: string;
-    writingGuidePath?: string;
-}
-export interface SceneRunResult {
-    logs: SampleRollLog[];
-    bundle?: NarratorHandoffBundle;
-    errors: string[];
-}
-/**
- * Chains `sampleBriefs` -> `composeNarrator` in a single Scene-Mode ensemble
- * invocation, enforcing the POV-locked narrator handoff firewall.
- */
-export declare function sceneRun(input: UniverseInput, briefs: CharacterBrief[], options: SceneRunOptions): Promise<SceneRunResult>;
 /** Safely shifts chapter filenames, frontmatter `chapter:` numbers, and `#/### Chapter <Word>` headings. */
 export declare function renumber(input: UniverseInput, options: RenumberOptions): RenumberResult;
-/** Assembles a POV-locked Single Narrator Pen Handoff bundle. */
-export declare function composeNarrator(input: UniverseInput, options: Omit<ComposeNarratorOptions, 'projectRoot' | 'ufs'>): {
-    bundle?: NarratorHandoffBundle;
-    errors: string[];
-};
 /** Assembles deterministic temporal review slices for the 6-lens review board. Never writes to disk. */
 export declare function reviewSlices(input: UniverseInput, options: BuildReviewSlicesOptions): BuildReviewSlicesResult;
 /** Runs the batched Clef-flash -> Clef 27B probabilistic lint pre-pass for a target chapter. */

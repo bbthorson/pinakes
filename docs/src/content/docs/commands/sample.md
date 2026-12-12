@@ -25,6 +25,7 @@ the probabilities given. The detail is in
 | `--floor <num>` |  |  | Plausibility floor (default from pinakes.yaml or 0.08) |
 | `--temp <num>` |  |  | Sampling temperature (default from pinakes.yaml or 0.85) |
 | `--beat-type <type>` |  |  | Beat type key for per-beat temperature lookup |
+| `--scene <id>` |  |  | Scene id added to the SHA-256 seed, so two scenes on one date draw apart |
 | `--reroll <token>` |  |  | Optional reroll token appended to the SHA-256 seed |
 | `--log <path>` |  |  | Write SampleRollLog JSON to this file (single brief) or directory (one roll log per character) |
 | `-r, --root <path>` |  | current directory | Project root directory |
