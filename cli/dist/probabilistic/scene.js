@@ -199,6 +199,13 @@ export const SceneSpecSchema = z
         .array(z.object({
         name: z.string(),
         presence: z.enum(['in-room', 'remote']).default('in-room'),
+        /**
+         * What this character alone knows going into the scene: a reveal
+         * they bring, a fact the others don't have. It goes into their own
+         * brief and their own scorer, never anyone else's brief and never
+         * the handoff (their moves carry whatever they say of it).
+         */
+        knows: z.string().optional(),
         /** This character's own writer model and effort, over the scene's. */
         writer: z
             .object({
@@ -234,6 +241,8 @@ export const SceneSpecSchema = z
     }
 });
 export const SCENE_STAGES = ['brief', 'moves', 'sample', 'compose'];
+/** Heads a character's `knows`, in their brief and their scorer's setup. */
+export const KNOWS_HEADING = 'Only you know this going in; nobody else in the scene does until you say it:';
 /** Added to a remote character's setup, so their moves aim at what they'd send. */
 export const REMOTE_SETUP_NOTE = 'You are not in the room. You take part only through what you send (messages, a call) and when you send it; nobody there can see you.';
 const sha = (text) => crypto.createHash('sha256').update(text, 'utf-8').digest('hex');
@@ -272,8 +281,22 @@ function writeFile(dir, rel, content, written) {
     fs.writeFileSync(abs, content, 'utf-8');
     written.push(rel);
 }
-function setupFor(setup, presence) {
-    return presence === 'remote' ? `${setup.trim()}\n\n${REMOTE_SETUP_NOTE}\n` : setup;
+function knowsBlock(knows) {
+    return knows?.trim() ? `${KNOWS_HEADING}\n${knows.trim()}` : '';
+}
+/** The setup one character's brief gets: the shared setup, then what's theirs. */
+function setupFor(setup, presence, knows) {
+    const own = [presence === 'remote' ? REMOTE_SETUP_NOTE : '', knowsBlock(knows)].filter(Boolean);
+    return own.length ? `${setup.trim()}\n\n${own.join('\n\n')}\n` : setup;
+}
+/**
+ * The setup one character's scorer gets. Unchanged without `knows`, so draws
+ * for scenes without it reproduce; with it, the scorer knows the character
+ * may say it and doesn't read it as knowledge they lack.
+ */
+function scorerSetupFor(setup, knows) {
+    const block = knowsBlock(knows);
+    return block ? `${setup.trim()}\n\n${block}\n` : setup;
 }
 /**
  * Runs a scene file's stages. Each stage reads what the stage before it
@@ -355,7 +378,7 @@ export async function runScene(options) {
                 chapter: spec.chapter,
                 asOf: spec.asOf,
                 characters: [c.name],
-                sceneSetup: setupFor(setup, c.presence),
+                sceneSetup: setupFor(setup, c.presence, c.knows),
                 ...(spec.beatType ? { beatType: spec.beatType } : {}),
             });
             if (res.errors.length || res.bundles.length !== 1) {
@@ -474,21 +497,28 @@ export async function runScene(options) {
         if (errors.length)
             return finish(false);
         const scorer = options.scorer ?? (spec.scorer ? createDecisionScorer(u.config, { provider: spec.scorer }) : undefined);
-        const sampled = await sampleBriefs(u, briefs, {
-            scorer,
-            sceneSetup: setup,
-            story: spec.story,
-            floor: spec.floor,
-            temperature: spec.temperature,
-            beatType: spec.beatType,
-            scene: spec.id,
-            reroll: spec.reroll,
-        });
-        if (sampled.errors.length) {
-            errors.push(...sampled.errors);
-            return finish(false);
+        // One character at a time, so each scorer sees only that character's
+        // `knows` on top of the shared setup.
+        const outcomes = [];
+        for (const [i, c] of spec.characters.entries()) {
+            const sampled = await sampleBriefs(u, [briefs[i]], {
+                scorer,
+                sceneSetup: scorerSetupFor(setup, c.knows),
+                story: spec.story,
+                floor: spec.floor,
+                temperature: spec.temperature,
+                beatType: spec.beatType,
+                scene: spec.id,
+                reroll: spec.reroll,
+            });
+            if (sampled.errors.length)
+                errors.push(...sampled.errors);
+            else
+                outcomes.push(sampled.outcomes[0].outcome);
         }
-        sampled.outcomes.forEach(({ outcome }, i) => {
+        if (errors.length)
+            return finish(false);
+        outcomes.forEach((outcome, i) => {
             const c = spec.characters[i];
             writeFile(dir, `rolls/${characterSlug(c.name)}.json`, JSON.stringify(outcome.log, null, 2) + '\n', written);
             entries.get(c.name).chosenMoveId = outcome.log.chosenMoveId;

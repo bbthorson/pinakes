@@ -102,6 +102,13 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     characters: z.ZodArray<z.ZodObject<{
         name: z.ZodString;
         presence: z.ZodDefault<z.ZodEnum<["in-room", "remote"]>>;
+        /**
+         * What this character alone knows going into the scene: a reveal
+         * they bring, a fact the others don't have. It goes into their own
+         * brief and their own scorer, never anyone else's brief and never
+         * the handoff (their moves carry whatever they say of it).
+         */
+        knows: z.ZodOptional<z.ZodString>;
         /** This character's own writer model and effort, over the scene's. */
         writer: z.ZodOptional<z.ZodObject<{
             model: z.ZodOptional<z.ZodString>;
@@ -120,6 +127,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             model?: string | undefined;
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
+        knows?: string | undefined;
     }, {
         name: string;
         writer?: {
@@ -127,6 +135,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
         presence?: "in-room" | "remote" | undefined;
+        knows?: string | undefined;
     }>, "many">;
     writer: z.ZodOptional<z.ZodObject<{
         model: z.ZodOptional<z.ZodString>;
@@ -146,6 +155,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             model?: string | undefined;
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
+        knows?: string | undefined;
     }[];
     id: string;
     chapter: string | number;
@@ -175,6 +185,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
         presence?: "in-room" | "remote" | undefined;
+        knows?: string | undefined;
     }[];
     id: string;
     chapter: string | number;
@@ -204,6 +215,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             model?: string | undefined;
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
+        knows?: string | undefined;
     }[];
     id: string;
     chapter: string | number;
@@ -233,6 +245,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
         presence?: "in-room" | "remote" | undefined;
+        knows?: string | undefined;
     }[];
     id: string;
     chapter: string | number;
@@ -258,6 +271,8 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
 export type SceneSpec = z.infer<typeof SceneSpecSchema>;
 export type SceneStage = 'brief' | 'moves' | 'sample' | 'compose';
 export declare const SCENE_STAGES: readonly SceneStage[];
+/** Heads a character's `knows`, in their brief and their scorer's setup. */
+export declare const KNOWS_HEADING = "Only you know this going in; nobody else in the scene does until you say it:";
 /** Added to a remote character's setup, so their moves aim at what they'd send. */
 export declare const REMOTE_SETUP_NOTE = "You are not in the room. You take part only through what you send (messages, a call) and when you send it; nobody there can see you.";
 export interface SceneManifestEntry {

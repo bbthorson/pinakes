@@ -430,6 +430,54 @@ characters:
   });
 });
 
+describe('Scene files: knows', () => {
+  const SCENE = `id: pivot
+story: 01_book
+chapter: 1
+asOf: "2026-10-01"
+pov: Emma
+setup: Emma plates dinner; Leo is at the table.
+characters:
+  - name: Emma
+  - name: Leo
+    knows: The complaint named the walk-in cooler by name.
+`;
+
+  test("goes into that character's brief and scorer only, never the others' or the handoff", async () => {
+    const root = makeUniverse({ 'scenes/pivot/scene.yaml': SCENE });
+    const scenePath = path.join(root, 'scenes/pivot/scene.yaml');
+    const dir = path.join(root, 'scenes/pivot');
+    try {
+      const { client, creates } = fakeClient();
+      const mock = new pinakes.MockDecisionScorer();
+      const contexts: string[] = [];
+      const scorer: pinakes.DecisionScorer = {
+        name: 'capture',
+        async score(request) {
+          contexts.push(request.context);
+          return mock.score(request);
+        },
+      };
+      const res = await pinakes.runScene({ universe: root, scenePath, writerClient: client, scorer });
+      assert.equal(res.ok, true, res.errors.join('\n'));
+
+      const leoBrief = fs.readFileSync(path.join(dir, 'briefs/leo.md'), 'utf-8');
+      const emmaBrief = fs.readFileSync(path.join(dir, 'briefs/emma.md'), 'utf-8');
+      assert.match(leoBrief, /Only you know this going in[\s\S]*walk-in cooler by name/);
+      assert.doesNotMatch(emmaBrief, /walk-in cooler/);
+      // Each writer request carries only its own brief.
+      const sent = creates.map((c) => JSON.stringify(c.messages));
+      assert.equal(sent.filter((m) => m.includes('walk-in cooler')).length, 1);
+
+      // The scorer saw it once, for Leo, and the narrator never does.
+      assert.equal(contexts.filter((c) => c.includes('walk-in cooler')).length, 1);
+      assert.doesNotMatch(fs.readFileSync(path.join(dir, 'handoff.md'), 'utf-8'), /walk-in cooler/);
+    } finally {
+      cleanup(root);
+    }
+  });
+});
+
 describe('codex-relative-time', () => {
   const REGISTRY = `characters:
   - id: char.emma

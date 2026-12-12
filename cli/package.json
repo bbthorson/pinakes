@@ -1,6 +1,6 @@
 {
   "name": "@bbthorson/pinakes",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "description": "Fictional continuity linter and AT Protocol record compiler",
   "repository": {
     "type": "git",
