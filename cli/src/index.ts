@@ -73,6 +73,7 @@ export {
   SceneSpecSchema,
   SCENE_STAGES,
   REMOTE_SETUP_NOTE,
+  KNOWS_HEADING,
   runScene,
   mapLimit,
   loadSceneSpec,

@@ -29,6 +29,8 @@ characters:
   - name: Emma
   - name: Olivia
     presence: remote     # in-room (default) or remote
+    knows: >-            # optional: what only she knows going in
+      The caterer cancelled on her an hour ago.
     writer:              # optional: this character's own model and effort
       model: claude-sonnet-5-5
 # optional: reroll, scorer (clef | clef-flash | llm | mock), floor,
@@ -40,6 +42,14 @@ the setup, so whatever it says, the characters know. `intent` is where the
 scene should land, and it goes only into the handoff, for the narrator: never
 into a brief, the writer's requests or the scorer. Put the arc there, not in
 the setup.
+
+**`knows` is for one character.** A reveal a character brings into the scene,
+a fact the others don't have yet, goes in `knows` on their cast entry. It goes
+into their brief, under the setup, and into their scorer's setup, so a move
+that says it isn't masked as knowledge they lack. No other brief and no
+handoff gets it; their moves carry whatever they say of it. Put it in the
+setup and everyone reaches the turn first; put it in `intent` and the one
+character who should make it can't.
 
 **Each character is a separate request.** The moves stage sends one request
 per character, carrying only that character's brief, and runs up to

@@ -139,4 +139,4 @@ pinakes scene scenes/ch01-kitchen/scene.yaml --stage brief
 pinakes scene scenes/ch01-kitchen/scene.yaml --estimate
 ```
 
-The setup goes to every character; `intent` goes only to the narrator. Each character's moves are a separate request with only their own brief, and a character can have their own writer model. Each stage writes its files next to the scene file and reads the previous stage's, so you can stop, edit a file and resume. See [`pinakes scene`](/pinakes/commands/scene/).
+The setup goes to every character; `intent` goes only to the narrator; `knows` on a cast entry goes only to that character's brief and scorer. Each character's moves are a separate request with only their own brief, and a character can have their own writer model. Each stage writes its files next to the scene file and reads the previous stage's, so you can stop, edit a file and resume. See [`pinakes scene`](/pinakes/commands/scene/).
