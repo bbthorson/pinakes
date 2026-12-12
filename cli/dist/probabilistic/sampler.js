@@ -1,8 +1,10 @@
 /**
  * Deterministic SHA-256 seeded sampler for 3-Move Character Briefs.
  *
- * Seeded by `sha256("<book>:<chapter>:<date>:<character>[:reroll]")`, so any
- * beat is 100% reproducible and a single beat can be re-rolled cleanly.
+ * Seeded by `sha256("<book>:<chapter>:<date>:<character>[:scene][:reroll]")`,
+ * so any beat is 100% reproducible and a single beat can be re-rolled cleanly.
+ * The scene id keeps two scenes on the same chapter and date from drawing the
+ * same `u`; without one the seed is the 2.1 seed, byte for byte.
  * Applies pre-sampling hard masks, a plausibility floor (default 0.08), and
  * temperature scaling (default 0.85, configurable per beat type).
  */
@@ -13,7 +15,8 @@ export const MOVE_IDS = ['A', 'B', 'C'];
  * Computes the deterministic seed hash and uniform draw `u ∈ [0, 1)`.
  */
 export function computeSeed(params) {
-    const base = `${params.book}:${params.chapter}:${params.asOf}:${params.character}`;
+    const head = `${params.book}:${params.chapter}:${params.asOf}:${params.character}`;
+    const base = params.scene ? `${head}:${params.scene}` : head;
     const seedInput = params.reroll !== undefined && params.reroll !== '' ? `${base}:${params.reroll}` : base;
     const digest = crypto.createHash('sha256').update(seedInput, 'utf-8').digest();
     const seedHash = digest.toString('hex');
@@ -100,6 +103,7 @@ export function sampleCharacterMove(brief, options) {
         chapter: brief.chapter,
         asOf: brief.asOf,
         character: brief.character,
+        scene: options.scene,
         reroll: options.reroll,
     });
     let cumulative = 0;
@@ -125,6 +129,7 @@ export function sampleCharacterMove(brief, options) {
             beatType: brief.beatType,
             ...(brief.briefModel ? { briefModel: brief.briefModel } : {}),
             ...(brief.reasoningEffort ? { reasoningEffort: brief.reasoningEffort } : {}),
+            ...(options.scene ? { scene: options.scene } : {}),
             reroll: options.reroll,
             scorer: options.scorer ?? 'manual',
             rawProbs: rawNorm,

@@ -1,0 +1,480 @@
+/**
+ * Pinakes 2.2 Scene Mode: scene ids in the seed, remote presence, the blind
+ * move writer, cost estimates, scene files, and the `codex-relative-time`
+ * lint.
+ */
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { appendConfig, cleanup, makeUniverse, run, withUniverse } from './helpers.ts';
+import * as pinakes from '@bbthorson/pinakes';
+
+const MOVES = [
+  { id: 'A', tactic: 'Tease.', notice: 'The steam.', say: 'You burned it.', holdBack: 'She liked it.', physicalTell: 'Grins.' },
+  { id: 'B', tactic: 'Deflect.', notice: 'The clock.', say: 'Later.', holdBack: 'She is tired.', physicalTell: 'Shrugs.' },
+  { id: 'C', tactic: 'Leave.', notice: 'The door.', say: 'Night.', holdBack: 'Nothing.', physicalTell: 'Waves from the doorway.' },
+];
+
+/** A fake Anthropic client: records every request, answers from `reply`. */
+function fakeClient(reply: (params: any) => any = () => okReply({ moves: MOVES })) {
+  const creates: any[] = [];
+  const counts: any[] = [];
+  const client: pinakes.WriterClient = {
+    beta: {
+      messages: {
+        async create(params: any) {
+          creates.push(params);
+          return reply(params);
+        },
+        async countTokens(params: any) {
+          counts.push(params);
+          return { input_tokens: 1000 };
+        },
+      },
+    },
+  };
+  return { client, creates, counts };
+}
+
+function okReply(body: unknown, extra: Record<string, unknown> = {}) {
+  return {
+    model: 'claude-opus-5-5',
+    stop_reason: 'end_turn',
+    content: [{ type: 'text', text: JSON.stringify(body) }],
+    usage: { input_tokens: 2000, output_tokens: 500 },
+    ...extra,
+  };
+}
+
+function bundleFor(root: string, setup = 'Emma plates dinner.') {
+  const { bundles, errors } = pinakes.briefBundles(root, {
+    story: '01_book',
+    chapter: 1,
+    asOf: '2026-10-01',
+    characters: ['Emma'],
+    sceneSetup: setup,
+  });
+  assert.deepEqual(errors, []);
+  return bundles[0];
+}
+
+const SETTINGS: pinakes.WriterSettings = {
+  model: 'claude-opus-5-5',
+  effort: 'low',
+  maxTokens: 16000,
+  fallbacks: true,
+  apiKeyEnv: 'PINAKES_TEST_NO_SUCH_KEY',
+};
+
+describe('Scene ids in the seed', () => {
+  test('without a scene the seed is the 2.1 seed, byte for byte', () => {
+    const s = pinakes.computeSeed({ book: 'book3', chapter: 1, asOf: '2026-11-30', character: 'Emma', reroll: 'x' });
+    assert.equal(s.seedInput, 'book3:1:2026-11-30:Emma:x');
+    assert.equal(s.seedHash, crypto.createHash('sha256').update('book3:1:2026-11-30:Emma:x').digest('hex'));
+  });
+
+  test('a scene id goes before the reroll token and changes the draw', () => {
+    const base = { book: 'book3', chapter: 1, asOf: '2026-11-30', character: 'Emma' };
+    const kitchen = pinakes.computeSeed({ ...base, scene: 'kitchen' });
+    const counter = pinakes.computeSeed({ ...base, scene: 'counter' });
+    assert.equal(kitchen.seedInput, 'book3:1:2026-11-30:Emma:kitchen');
+    assert.equal(pinakes.computeSeed({ ...base, scene: 'kitchen', reroll: 2 }).seedInput, 'book3:1:2026-11-30:Emma:kitchen:2');
+    assert.notEqual(kitchen.u, counter.u);
+  });
+});
+
+describe('Remote presence', () => {
+  const move = MOVES[0] as pinakes.CharacterMove;
+
+  test('a remote character keeps what they say and loses the physical tell', () => {
+    const out = pinakes.stripToObservableSurface({ character: 'Noah', move, presence: 'remote' });
+    assert.equal(out.say, 'You burned it.');
+    assert.equal(out.physicalTell, '');
+    assert.equal(out.presence, 'remote');
+  });
+
+  test('the handoff says how to render remote characters and prints no tell for them', () => {
+    const { bundle } = pinakes.composeNarratorBundle({
+      povCharacter: 'Emma',
+      sceneSetup: 'Group chat.',
+      winningMoves: [
+        { character: 'Emma', move },
+        { character: 'Noah', move: { ...move, physicalTell: 'Opens his spreadsheet.' }, presence: 'remote' },
+        { character: 'Leo', move: { ...move, physicalTell: 'Leans on the counter.' } },
+      ],
+    });
+    assert.ok(bundle);
+    assert.ok(bundle.narratorGuidance.includes(pinakes.REMOTE_PRESENCE_GUIDANCE));
+    const md = pinakes.renderNarratorBundleMarkdown(bundle);
+    assert.doesNotMatch(md, /Opens his spreadsheet/);
+    assert.match(md, /Leans on the counter/);
+    assert.match(md, /### Noah \(remote\)/);
+  });
+
+  test('an in-room scene gets no remote guidance', () => {
+    const { bundle } = pinakes.composeNarratorBundle({
+      povCharacter: 'Emma',
+      sceneSetup: '',
+      winningMoves: [{ character: 'Emma', move }, { character: 'Leo', move }],
+    });
+    assert.ok(!bundle!.narratorGuidance.includes(pinakes.REMOTE_PRESENCE_GUIDANCE));
+  });
+});
+
+describe('The blind move writer', () => {
+  test('sends the brief prompt as the only message, and fills the brief from the bundle', async () => {
+    const root = makeUniverse();
+    try {
+      const bundle = bundleFor(root);
+      const { client, creates } = fakeClient();
+      const res = await pinakes.writeCharacterMoves(client, bundle, SETTINGS, []);
+      assert.equal(res.ok, true, res.error);
+      assert.equal(creates.length, 1);
+      const req = creates[0];
+      assert.equal(req.system, undefined);
+      assert.deepEqual(req.messages, [{ role: 'user', content: pinakes.renderCharacterBriefPrompt(bundle) }]);
+      assert.equal(req.output_config.format.type, 'json_schema');
+      assert.equal(req.output_config.effort, 'low');
+      assert.equal(req.fallbacks, 'default');
+      assert.equal(res.brief!.character, 'Emma');
+      assert.equal(res.brief!.asOf, '2026-10-01');
+      assert.equal(res.brief!.briefModel, 'claude-opus-5-5');
+      assert.equal(res.brief!.reasoningEffort, 'low');
+      assert.equal(res.usage!.inputTokens, 2000);
+      assert.equal(res.usage!.cost, (2000 * 4 + 500 * 20) / 1e6);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('a reply that is not a valid brief fails, and so does a refusal', async () => {
+    const root = makeUniverse();
+    try {
+      const bundle = bundleFor(root);
+      const two = fakeClient(() => okReply({ moves: MOVES.slice(0, 2) }));
+      const bad = await pinakes.writeCharacterMoves(two.client, bundle, SETTINGS, []);
+      assert.equal(bad.ok, false);
+      assert.match(bad.error!, /not a valid brief/);
+
+      const refused = fakeClient(() => okReply({}, { stop_reason: 'refusal', content: [] }));
+      const r = await pinakes.writeCharacterMoves(refused.client, bundle, SETTINGS, []);
+      assert.equal(r.ok, false);
+      assert.match(r.error!, /refused/);
+
+      const cut = fakeClient(() => okReply({}, { stop_reason: 'max_tokens' }));
+      const c = await pinakes.writeCharacterMoves(cut.client, bundle, SETTINGS, []);
+      assert.equal(c.ok, false);
+      assert.match(c.error!, /max_tokens/);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('three masked moves fail before the sampler', async () => {
+    const root = makeUniverse();
+    try {
+      const rule: pinakes.SecretConstraintRule = {
+        id: 'held',
+        description: 'held',
+        terms: ['Night', 'Later', 'burned'],
+        patterns: [],
+        checkFields: ['say'],
+      };
+      const res = await pinakes.writeCharacterMoves(fakeClient().client, bundleFor(root), SETTINGS, [rule]);
+      assert.equal(res.ok, false);
+      assert.match(res.error!, /all three written moves are masked/);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('no key fails closed and names the variable', () => {
+    delete process.env.PINAKES_TEST_NO_SUCH_KEY;
+    assert.throws(() => pinakes.createWriterClient('PINAKES_TEST_NO_SUCH_KEY'), /PINAKES_TEST_NO_SUCH_KEY/);
+  });
+
+  test('an estimate counts tokens and makes no generation call', async () => {
+    const root = makeUniverse();
+    try {
+      const { client, creates, counts } = fakeClient(() => {
+        throw new Error('generation called');
+      });
+      const est = await pinakes.estimateMoves(client, [{ bundle: bundleFor(root), settings: SETTINGS }]);
+      assert.equal(creates.length, 0);
+      assert.equal(counts.length, 1);
+      assert.equal(est.inputTokens, 1000);
+      assert.equal(est.cost, (1000 * 4 + pinakes.ESTIMATED_OUTPUT_TOKENS * 20) / 1e6);
+      assert.equal(est.batchCost, est.cost! / 2);
+    } finally {
+      cleanup(root);
+    }
+  });
+});
+
+describe('Scene files', () => {
+  const SCENE = `id: kitchen
+story: 01_book
+chapter: 1
+asOf: "2026-10-01"
+pov: Emma
+setup: Emma plates dinner; Leo is on the group chat.
+characters:
+  - name: Emma
+  - name: Leo
+    presence: remote
+`;
+
+  function sceneUniverse() {
+    const root = makeUniverse({ 'scenes/kitchen/scene.yaml': SCENE });
+    return { root, scenePath: path.join(root, 'scenes/kitchen/scene.yaml'), dir: path.join(root, 'scenes/kitchen') };
+  }
+
+  test('runs every stage, seeds with the scene id, and strips the remote tell', async () => {
+    const { root, scenePath, dir } = sceneUniverse();
+    try {
+      const { client, creates } = fakeClient();
+      const res = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        writerClient: client,
+        scorer: new pinakes.MockDecisionScorer(),
+      });
+      assert.equal(res.ok, true, res.errors.join('\n'));
+      assert.equal(creates.length, 2);
+      for (const f of ['briefs/emma.md', 'moves/leo.json', 'rolls/emma.json', 'handoff.md', 'manifest.json']) {
+        assert.ok(fs.existsSync(path.join(dir, f)), f);
+      }
+      // Leo's brief tells him he isn't in the room; Emma's doesn't.
+      assert.match(fs.readFileSync(path.join(dir, 'briefs/leo.md'), 'utf-8'), /You are not in the room/);
+      assert.doesNotMatch(fs.readFileSync(path.join(dir, 'briefs/emma.md'), 'utf-8'), /You are not in the room/);
+      const roll = JSON.parse(fs.readFileSync(path.join(dir, 'rolls/emma.json'), 'utf-8'));
+      assert.equal(roll.scene, 'kitchen');
+      assert.match(roll.seedInput, /:Emma:kitchen$/);
+      const leo = res.handoff!.others.find((o) => o.character === 'Leo')!;
+      assert.equal(leo.presence, 'remote');
+      assert.equal(leo.physicalTell, '');
+      const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf-8'));
+      assert.deepEqual(manifest.stagesRun, ['brief', 'moves', 'sample', 'compose']);
+      assert.equal(manifest.totals.inputTokens, 4000);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('resumes from files on disk, and refuses moves written from an older brief', async () => {
+    const { root, scenePath, dir } = sceneUniverse();
+    try {
+      const first = await pinakes.runScene({ universe: root, scenePath, stages: ['brief', 'moves'], writerClient: fakeClient().client });
+      assert.equal(first.ok, true, first.errors.join('\n'));
+
+      // The moves are on disk, so the writer isn't called again.
+      const again = fakeClient(() => {
+        throw new Error('writer called');
+      });
+      const second = await pinakes.runScene({ universe: root, scenePath, stages: ['moves'], writerClient: again.client });
+      assert.equal(second.ok, true, second.errors.join('\n'));
+      assert.equal(again.creates.length, 0);
+
+      // A hand-edited moves file is the author's call and is kept.
+      const leoFile = path.join(dir, 'moves/leo.json');
+      const edited = JSON.parse(fs.readFileSync(leoFile, 'utf-8'));
+      edited.moves[0].say = 'Edited by hand.';
+      fs.writeFileSync(leoFile, JSON.stringify(edited));
+      const sampled = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        stages: ['sample'],
+        scorer: new pinakes.MockDecisionScorer({}),
+      });
+      assert.equal(sampled.ok, true, sampled.errors.join('\n'));
+      assert.deepEqual(sampled.manifest!.stagesRun, ['brief', 'moves', 'sample']);
+      assert.equal(sampled.manifest!.characters.find((c) => c.character === 'Leo')!.movesSource, 'writer');
+
+      // Change the setup: the moves no longer match their brief.
+      fs.writeFileSync(scenePath, SCENE.replace('plates dinner', 'burns dinner'));
+      const stale = await pinakes.runScene({ universe: root, scenePath, stages: ['moves'], writerClient: again.client });
+      assert.equal(stale.ok, false);
+      assert.match(stale.errors.join('\n'), /older brief/);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('compose refuses rolls drawn for another scene', async () => {
+    const { root, scenePath, dir } = sceneUniverse();
+    try {
+      const all = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        writerClient: fakeClient().client,
+        scorer: new pinakes.MockDecisionScorer(),
+      });
+      assert.equal(all.ok, true, all.errors.join('\n'));
+      fs.writeFileSync(scenePath, SCENE.replace('id: kitchen', 'id: counter'));
+      const res = await pinakes.runScene({ universe: root, scenePath, stages: ['compose'] });
+      assert.equal(res.ok, false);
+      assert.match(res.errors.join('\n'), /not drawn for scene 'counter'/);
+      assert.ok(fs.existsSync(path.join(dir, 'handoff.md')));
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('intent reaches the handoff and nothing a character or the scorer sees', async () => {
+    const SECRET = 'INTENT-SENTINEL-7Q: leave the Sunday offer unanswered';
+    const root = makeUniverse({
+      'scenes/kitchen/scene.yaml': SCENE.replace('characters:', `intent: "${SECRET}"\ncharacters:`),
+    });
+    const scenePath = path.join(root, 'scenes/kitchen/scene.yaml');
+    const dir = path.dirname(scenePath);
+    try {
+      const { client, creates } = fakeClient();
+      const scored: string[] = [];
+      const inner = new pinakes.MockDecisionScorer();
+      const scorer: pinakes.DecisionScorer = {
+        name: 'recording',
+        async score(req) {
+          scored.push(JSON.stringify(req));
+          return inner.score(req);
+        },
+      };
+      const res = await pinakes.runScene({ universe: root, scenePath, writerClient: client, scorer });
+      assert.equal(res.ok, true, res.errors.join('\n'));
+      assert.equal(res.handoff!.intent, SECRET);
+      assert.match(fs.readFileSync(path.join(dir, 'handoff.md'), 'utf-8'), /## Author Intent \(Narrator Only\)[\s\S]*INTENT-SENTINEL-7Q/);
+      for (const f of fs.readdirSync(path.join(dir, 'briefs'))) {
+        assert.doesNotMatch(fs.readFileSync(path.join(dir, 'briefs', f), 'utf-8'), /INTENT-SENTINEL/, f);
+      }
+      assert.ok(creates.length > 0 && scored.length > 0);
+      for (const req of creates) assert.doesNotMatch(JSON.stringify(req), /INTENT-SENTINEL/);
+      for (const req of scored) assert.doesNotMatch(req, /INTENT-SENTINEL/);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('each character is its own request, carrying only their brief, with their own writer settings', async () => {
+    const root = makeUniverse({
+      'scenes/kitchen/scene.yaml': SCENE.replace(
+        '    presence: remote\n',
+        '    presence: remote\n    writer:\n      model: claude-sonnet-5-5\n      effort: high\n'
+      ),
+    });
+    const scenePath = path.join(root, 'scenes/kitchen/scene.yaml');
+    try {
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const { client, creates } = fakeClient();
+      const slow: pinakes.WriterClient = {
+        beta: {
+          messages: {
+            async create(params: any) {
+              inFlight++;
+              maxInFlight = Math.max(maxInFlight, inFlight);
+              await new Promise((r) => setTimeout(r, 20));
+              inFlight--;
+              return client.beta.messages.create(params);
+            },
+            countTokens: client.beta.messages.countTokens,
+          },
+        },
+      };
+      const res = await pinakes.runScene({ universe: root, scenePath, stages: ['brief', 'moves'], writerClient: slow });
+      assert.equal(res.ok, true, res.errors.join('\n'));
+      assert.equal(creates.length, 2);
+      assert.equal(maxInFlight, 2);
+      const byName = (n: string) => creates.find((r) => r.messages[0].content.includes(`Scene-Mode Brief Input — ${n}`));
+      const emma = byName('Emma');
+      const leo = byName('Leo');
+      for (const req of creates) assert.equal(req.messages.length, 1);
+      assert.doesNotMatch(emma.messages[0].content, /Scene-Mode Brief Input — Leo/);
+      assert.doesNotMatch(leo.messages[0].content, /Scene-Mode Brief Input — Emma/);
+      assert.equal(emma.model, 'claude-opus-5-5');
+      assert.equal(leo.model, 'claude-sonnet-5-5');
+      assert.equal(leo.output_config.effort, 'high');
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('a scene whose POV is not in the cast is refused', () => {
+    withUniverse({ 'scene.yaml': SCENE.replace('pov: Emma', 'pov: Marta') }, (root) => {
+      assert.throws(() => pinakes.loadSceneSpec(path.join(root, 'scene.yaml')), /POV character 'Marta'/);
+    });
+  });
+
+  test('`pinakes scene --estimate` without a key fails closed and generates nothing', () => {
+    const { root } = sceneUniverse();
+    try {
+      const res = run(root, 'scene', path.join(root, 'scenes/kitchen/scene.yaml'), '--estimate');
+      assert.equal(res.status, 1);
+      assert.match(res.output, /ANTHROPIC_API_KEY/);
+      assert.ok(!fs.existsSync(path.join(root, 'scenes/kitchen/moves')));
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('`pinakes scene --stage brief` writes the briefs and nothing after them', () => {
+    const { root, dir } = sceneUniverse();
+    try {
+      const res = run(root, 'scene', path.join(dir, 'scene.yaml'), '--stage', 'brief');
+      assert.equal(res.status, 0, res.output);
+      assert.ok(fs.existsSync(path.join(dir, 'briefs/emma.md')));
+      assert.ok(!fs.existsSync(path.join(dir, 'moves')));
+    } finally {
+      cleanup(root);
+    }
+  });
+});
+
+describe('codex-relative-time', () => {
+  const REGISTRY = `characters:
+  - id: char.emma
+    type: character
+    displayName: Emma
+    sourceFile: codex/characters/emma.md
+  - id: char.leo
+    type: character
+    displayName: Leo
+places:
+  - id: place.bar
+    type: place
+    displayName: The Bar
+`;
+  const CODEX = `# Emma
+
+## Overview
+
+She moved to Brooklyn three weeks ago. Olivia hired her to teach the next week.
+
+## Secrets
+
+She has been lying about it lately.
+
+## Present
+
+**Held:** Her side income dried up a few months ago.
+`;
+
+  test('flags clock-relative phrases the bundle shows, and nothing it withholds', () => {
+    withUniverse({ 'codex/entities.yaml': REGISTRY, 'codex/characters/emma.md': CODEX }, (root) => {
+      appendConfig(root, `context:\n  codex:\n    include: [Overview, Present]\n    excludeParagraphs: ["**Held"]\n`);
+      const { diagnostics } = pinakes.lint(root);
+      const hits = diagnostics.filter((d) => d.rule === 'codex-relative-time');
+      assert.equal(hits.length, 1, JSON.stringify(hits));
+      assert.match(hits[0].message, /'three weeks ago' under 'Overview'/);
+      assert.equal(hits[0].severity, 'warning');
+      assert.equal(hits[0].line, 5);
+    });
+  });
+
+  test('stays quiet when the codex shows nothing', () => {
+    withUniverse({ 'codex/entities.yaml': REGISTRY, 'codex/characters/emma.md': CODEX }, (root) => {
+      const { diagnostics } = pinakes.lint(root);
+      assert.equal(diagnostics.filter((d) => d.rule === 'codex-relative-time').length, 0);
+    });
+  });
+});

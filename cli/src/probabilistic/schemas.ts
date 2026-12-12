@@ -84,6 +84,8 @@ export interface SampleRollLog {
   beatType?: string;
   briefModel?: string;
   reasoningEffort?: ReasoningEffort;
+  /** Scene id the seed included, when the roll belonged to a named scene. */
+  scene?: string;
   reroll?: string | number;
   scorer: string;
   rawProbs: Record<MoveId, number>;
@@ -100,11 +102,21 @@ export interface SampleRollLog {
  * `notice`, `holdBack`, and `tactic` are structurally absent so third-person-limited
  * head-hopping is prevented in code.
  */
+/**
+ * Whether a character shares the POV character's room. A `remote` character
+ * (a group chat, a phone call) reaches the scene only through the medium, so
+ * the narrator gets no physical tell for them.
+ */
+export type Presence = 'in-room' | 'remote';
+
 export interface ObservableCharacterMove {
   character: string;
   characterId?: string;
   say: string;
+  /** Empty for a `remote` character: the POV character can't see them. */
   physicalTell: string;
+  /** Set only for a `remote` character. */
+  presence?: Presence;
 }
 
 export interface PovCharacterMove {
@@ -123,6 +135,11 @@ export interface NarratorHandoffBundle {
   chapter?: number | string;
   asOf?: string;
   sceneSetup: string;
+  /**
+   * The author's direction for this scene, for the narrator only. It never
+   * reaches a brief, the move writer or the scorer.
+   */
+  intent?: string;
   pov: PovCharacterMove;
   others: ObservableCharacterMove[];
   writingGuide?: { path: string; content: string };

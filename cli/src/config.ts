@@ -28,6 +28,7 @@ const DEFAULT_RULES: Record<string, Severity> = {
   'affect-discontinuity': 'warning',
   'day-of-week-mismatch': 'error',
   'weekend-weekday-phrase': 'warning',
+  'codex-relative-time': 'warning',
 };
 
 const vadInt = z.number().int().min(-100).max(100);
@@ -302,6 +303,25 @@ export const ConfigSchema = z.object({
               })
             )
             .default([]),
+        })
+        .default({}),
+      /**
+       * The move writer `pinakes moves` and `pinakes scene` call. It gets the
+       * character's brief prompt and nothing else, so it can't see the plan.
+       * `model` and `effort` give way to a matching `briefRouting` rule, and
+       * `--model` overrides all of them. No key in `apiKeyEnv` fails closed.
+       */
+      writer: z
+        .object({
+          provider: z.enum(['anthropic']).default('anthropic'),
+          model: z.string().default('claude-opus-5-5'),
+          effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
+          apiKeyEnv: z.string().default('ANTHROPIC_API_KEY'),
+          maxTokens: z.number().int().positive().default(16000),
+          /** Server-side refusal fallback (`fallbacks: "default"`). */
+          fallbacks: z.boolean().default(true),
+          /** Characters written at once. Each is its own request with only its own brief. */
+          concurrency: z.number().int().positive().default(4),
         })
         .default({}),
       escalation: z

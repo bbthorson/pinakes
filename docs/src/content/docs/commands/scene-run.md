@@ -23,9 +23,13 @@ It fails, writing nothing, if any brief can't be sampled.
 | `--setup <file>` |  |  | Scene setup file |
 | `--setup-text <text>` |  |  | Inline scene setup text |
 | `--writing-guide <file>` |  |  | Path to writing guide (overrides pinakes.yaml) |
+| `--intent <file>` |  |  | Narrator-only direction for the scene (never sent to a character or the scorer) |
+| `--intent-text <text>` |  |  | Inline narrator-only direction |
+| `--remote <list>` |  |  | Comma-separated characters not in the POV character's room (no physical tell) |
 | `--floor <num>` |  |  | Plausibility floor (default from pinakes.yaml or 0.08) |
 | `--temp <num>` |  |  | Sampling temperature (default from pinakes.yaml or 0.85) |
 | `--beat-type <type>` |  |  | Beat type key for per-beat temperature lookup |
+| `--scene <id>` |  |  | Scene id added to the SHA-256 seed, so two scenes on one date draw apart |
 | `--reroll <token>` |  |  | Optional reroll token appended to the SHA-256 seed |
 | `--log-dir <dir>` |  |  | Optional directory to write one SampleRollLog JSON per character |
 | `--book <key>` |  |  | Book key metadata override |

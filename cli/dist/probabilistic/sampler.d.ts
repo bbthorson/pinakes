@@ -14,6 +14,8 @@ export declare function computeSeed(params: {
     chapter: number | string;
     asOf: string;
     character: string;
+    /** Scene id. Omitted or empty, the seed is the same as before scenes existed. */
+    scene?: string;
     reroll?: string | number;
 }): SeedResult;
 export interface SampleOptions {
@@ -25,6 +27,8 @@ export interface SampleOptions {
     floor?: number;
     /** Temperature scaling (default 0.85). Lower = sharper, higher = flatter. */
     temperature?: number;
+    /** Optional scene id, added to the seed before the reroll token. */
+    scene?: string;
     /** Optional reroll token appended to the seed string. */
     reroll?: string | number;
     /** Scorer label recorded in the roll log. */

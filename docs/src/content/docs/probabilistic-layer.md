@@ -28,6 +28,19 @@ pinakes brief -s book2 -c 6 --as-of 2026-10-12 \
 
 Each character produces a **3-Move Character Brief** (`A`, `B`, `C`) matching `{ id, tactic, notice, say, holdBack, physicalTell }`.
 
+### Writing the moves (`pinakes moves`)
+
+Whoever writes the three moves sees what they're given. Written by hand, in a session that has read the book's plan, a move can lean on things the character doesn't know yet. `pinakes moves` calls a model with the character's brief prompt as its only message: no system prompt, no plan, no other character. The reply is held to the moves schema with structured output and checked again on arrival.
+
+```sh
+pinakes moves -s book3 -c 1 --as-of 2026-11-30 --characters "Emma,Olivia" \
+  --setup scene_setup.md --estimate          # count tokens and price it, generate nothing
+pinakes moves -s book3 -c 1 --as-of 2026-11-30 --characters "Emma,Olivia" \
+  --setup scene_setup.md -o scratch/moves/
+```
+
+It fails closed: no key in `probabilistic.writer.apiKeyEnv`, a refusal, a `max_tokens` stop, a reply that isn't a valid brief, or three moves all masked by held-secret rules is an error, never a retry. See [`pinakes moves`](/pinakes/commands/moves/) for the configuration and the cost estimate.
+
 ### Cognitive-State Brief Routing (`probabilistic.briefRouting`)
 
 You can optionally configure `probabilistic.briefRouting` in `pinakes.yaml` to map a character's current affect attractor basin (`depressive-exhaustion`, `hyper-vigilant`, `grounded-stoic`, etc.), scene `beatType` (`--beat-type`), scope (`main` vs. `guest`), or character name to a recommended `model` and `reasoningEffort` (`none` | `low` | `medium` | `high`). Each prompt bundle carries its resolved `route`, and `briefModel` / `reasoningEffort` are preserved in `SampleRollLog` for auditing A/B runs.
@@ -58,7 +71,7 @@ probabilistic:
       holdUntil: { book: book6 }
 ```
 
-The sampler draws deterministically using `sha256("<book>:<chapter>:<date>:<character>[:reroll]")`, applies a plausibility `floor` (default `0.08`) and `temperature` (default `0.85`, configurable per `beatType`), and emits a structured roll log:
+The sampler draws deterministically using `sha256("<book>:<chapter>:<date>:<character>[:scene][:reroll]")`. Without `--scene` the seed is the one earlier releases used, so a recorded roll reproduces; give two scenes on the same chapter and date their own ids so they don't draw the same `u`. It applies a plausibility `floor` (default `0.08`) and `temperature` (default `0.85`, configurable per `beatType`), and emits a structured roll log:
 
 ```sh
 pinakes sample -b emma_brief.json --scorer clef --beat-type plot-pivot --log emma_roll.json
@@ -69,6 +82,8 @@ pinakes sample -b emma_brief.json --scorer clef --beat-type plot-pivot --log emm
 `pinakes compose` assembles a POV-locked Narrator input bundle from winning moves:
 - The **POV character** receives their full winning move (`tactic`, `notice`, `say`, `holdBack`, `physicalTell`).
 - Every **non-POV character** has `notice`, `holdBack`, and `tactic` **stripped in code**, exposing only their observable surface (`say` + `physicalTell`).
+- **Intent** (`--intent`, or `intent:` in a scene file) is the author's direction for where the scene should land. It goes into the handoff for the narrator only, never into a brief, the writer or the scorer, so the arc can steer the prose without the characters knowing it.
+- A **remote** non-POV character (`presence: remote` on the move, `--remote` on `scene-run`, or in a scene file) loses `physicalTell` too: in a group chat or on a call, the POV character sees only what they send. The handoff adds a guidance line saying so.
 
 ```sh
 pinakes compose --pov Emma --moves emma_roll.json marta_roll.json --setup scene_setup.md
@@ -99,3 +114,29 @@ Configure the layer under the optional `probabilistic:` block in `pinakes.yaml` 
 ```sh
 pinakes calibrate -d calibration_beats.jsonl --scorers clef-flash,clef
 ```
+
+## 7. Scene files (`pinakes scene`)
+
+A scene file holds what every stage above needs, once: the story, chapter, date, POV, setup, cast with each character's presence, and the scene id that goes into the seed.
+
+```yaml
+# scenes/ch01-kitchen/scene.yaml
+id: kitchen
+story: book3
+chapter: 1
+asOf: "2026-11-30"
+pov: Emma
+setupFile: setup.md
+characters:
+  - name: Emma
+  - name: Olivia
+    presence: remote
+```
+
+```sh
+pinakes scene scenes/ch01-kitchen/scene.yaml              # brief, moves, sample, compose
+pinakes scene scenes/ch01-kitchen/scene.yaml --stage brief
+pinakes scene scenes/ch01-kitchen/scene.yaml --estimate
+```
+
+The setup goes to every character; `intent` goes only to the narrator. Each character's moves are a separate request with only their own brief, and a character can have their own writer model. Each stage writes its files next to the scene file and reads the previous stage's, so you can stop, edit a file and resume. See [`pinakes scene`](/pinakes/commands/scene/).

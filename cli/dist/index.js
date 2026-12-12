@@ -8,10 +8,7 @@
  * unexported so they can change without a major version.
  */
 import path from 'path';
-import { loadConfig } from './config.js';
 import { MemoryFS, nodeFS } from './fs.js';
-import { Registry } from './registry/entities.js';
-import { LinterEngine } from './linter/engine.js';
 import { YamlRulesLoader } from './linter/yaml-loader.js';
 import { compileProject } from './compiler/atproto.js';
 import { buildContext, renderMarkdown } from './context/bundle.js';
@@ -22,24 +19,11 @@ export { MemoryFS, nodeFS };
 // Named, not `export *`: everything listed is a compatibility promise, and the
 // affect module's internals should stay free to change.
 export { BUILTIN_BASINS, CORE_AFFECT_LABELS, buildAffectVocabulary, classifyAttractorBasin, formatAffectPromptInjection, getBehavioralDirectives, normalizeAffectLabel, parseAffectDeclaration, resolveAffectLabel, } from './compiler/affect.js';
-/** Reads `pinakes.yaml` and the registry. Throws if the config is missing or invalid. */
-export function openUniverse(root, ufs = nodeFS) {
-    const abs = path.resolve(root);
-    const { config } = loadConfig(abs, ufs);
-    const registry = new Registry(abs, config.paths.registry, config.paths.nonEntities, ufs);
-    return { root: abs, config, registry, engine: new LinterEngine(abs, config, registry, ufs) };
-}
-/**
- * Opens a universe entirely in memory from a `{ relativePath: fileContent }`
- * snapshot (for example, a GitHub repo snapshot cached in Cloudflare R2).
- */
-export function openMemoryUniverse(files, root = '/universe') {
-    const mem = new MemoryFS(files, root);
-    return openUniverse(mem.root, mem);
-}
-function open(input) {
-    return typeof input === 'string' ? openUniverse(input) : input;
-}
+import { codexRelativeTimeDiagnostics } from './linter/codex-time.js';
+import { openUniverse, openMemoryUniverse, openInput as open } from './universe.js';
+export { openUniverse, openMemoryUniverse };
+export { briefBundles, sampleBrief, sampleBriefs, sceneRun, composeNarrator, SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, runScene, mapLimit, loadSceneSpec, characterSlug, } from './probabilistic/scene.js';
+export { MODEL_PRICES, PRICES_CHECKED, ESTIMATED_OUTPUT_TOKENS, MOVES_OUTPUT_SCHEMA, createWriterClient, estimateMoves, priceFor, renderEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, } from './probabilistic/writer.js';
 /** Runs every continuity check `pinakes lint` runs. Never writes or deletes anything. */
 export function lint(input) {
     const u = open(input);
@@ -48,6 +32,7 @@ export function lint(input) {
     // set in memory (nothing is written) and take its stretch and affect findings.
     const { stretchFindings, affectFindings } = compileProject(u.root, u.config, u.registry, u.engine, { write: false });
     diagnostics.push(...stretchFindings, ...affectFindings);
+    diagnostics.push(...codexRelativeTimeDiagnostics(u.root, u.config, u.registry, u.engine));
     if (u.config.paths.rules) {
         const customRules = new YamlRulesLoader(u.root, u.config.paths.rules);
         for (const storyDir of u.engine.getStories()) {
@@ -127,9 +112,9 @@ export function affectStateAt(input, character, asOf) {
 // ------------------------------------------------------------------ probabilistic & review layer
 import { buildFirstAppearanceLedgerFromEngine, filterLedgerBeforeChapter, getBookKeyFromDir, renderFirstAppearancesMarkdown, } from './compiler/first-appearances.js';
 import { CharacterBriefSchema, CharacterMoveSchema, MoveIdSchema, ReasoningEffortSchema, } from './probabilistic/schemas.js';
-import { THREE_MOVE_BRIEF_CONTRACT, buildSceneBriefBundles, collectConstraintRules, evaluateDeterministicMask, isConstraintActive, renderCharacterBriefPrompt, resolveBriefRoute, } from './probabilistic/brief.js';
+import { THREE_MOVE_BRIEF_CONTRACT, collectConstraintRules, evaluateDeterministicMask, isConstraintActive, renderCharacterBriefPrompt, resolveBriefRoute, } from './probabilistic/brief.js';
 import { MOVE_IDS, computeSeed, sampleCharacterMove, } from './probabilistic/sampler.js';
-import { DEFAULT_NARRATOR_GUIDANCE, composeNarratorBundle, renderNarratorBundleMarkdown, stripToObservableSurface, } from './probabilistic/compose.js';
+import { DEFAULT_NARRATOR_GUIDANCE, REMOTE_PRESENCE_GUIDANCE, composeNarratorBundle, renderNarratorBundleMarkdown, stripToObservableSurface, } from './probabilistic/compose.js';
 import { CloudflareClefScorer, GenericLlmScorer, MockDecisionScorer, buildClefRequest, clefModelSelector, clefWireIds, createDecisionScorer, parseClefResponse, scoreBriefWithScorer, } from './probabilistic/scorer.js';
 import { CalibrationExampleSchema, loadCalibrationJsonl, parseCalibrationJsonl, renderCalibrationMarkdown, runCalibration, } from './probabilistic/calibrate.js';
 import { TEMPORAL_LENSES, buildReviewSlices, numberLines, renderReviewSliceMarkdown, } from './review/slices.js';
@@ -145,7 +130,7 @@ MoveIdSchema, CharacterMoveSchema, CharacterBriefSchema, ReasoningEffortSchema, 
 // Seeded sampler
 MOVE_IDS, computeSeed, sampleCharacterMove, 
 // POV-locked narrator handoff
-DEFAULT_NARRATOR_GUIDANCE, composeNarratorBundle, stripToObservableSurface, renderNarratorBundleMarkdown, 
+DEFAULT_NARRATOR_GUIDANCE, REMOTE_PRESENCE_GUIDANCE, composeNarratorBundle, stripToObservableSurface, renderNarratorBundleMarkdown, 
 // Decision scorers
 CloudflareClefScorer, MockDecisionScorer, GenericLlmScorer, createDecisionScorer, parseClefResponse, buildClefRequest, clefModelSelector, clefWireIds, scoreBriefWithScorer, 
 // Calibration
@@ -159,142 +144,10 @@ export function firstAppearances(input) {
     const u = open(input);
     return buildFirstAppearanceLedgerFromEngine(u.registry, u.engine);
 }
-/** Assembles Scene-Mode 3-Move Character Brief prompt bundles with the information firewall enforced. */
-export function briefBundles(input, request) {
-    const u = open(input);
-    const { records } = compileProject(u.root, u.config, u.registry, u.engine, { write: false });
-    const needle = request.story.toLowerCase();
-    const matchedStory = u.engine
-        .getStories()
-        .find((s) => path.basename(s).toLowerCase().includes(needle) || getBookKeyFromDir(s) === needle);
-    const book = request.book ?? (matchedStory ? getBookKeyFromDir(matchedStory) : request.story);
-    return buildSceneBriefBundles(u.root, u.config, u.registry, u.engine, records, { ...request, book });
-}
-/**
- * Evaluates pre-sampling constraints (deterministic + optional semantic Clef gates),
- * scores candidate moves when a scorer is provided, and draws deterministically.
- */
-export async function sampleBrief(input, brief, options = {}) {
-    const u = open(input);
-    const validated = CharacterBriefSchema.parse(brief);
-    const rules = collectConstraintRules(u.config, options.extraConstraints);
-    const detMask = evaluateDeterministicMask(validated, rules);
-    let rawProbs = options.rawProbs;
-    let scorerName = 'manual';
-    const combinedMask = {
-        A: { ...detMask.A, reasons: [...detMask.A.reasons] },
-        B: { ...detMask.B, reasons: [...detMask.B.reasons] },
-        C: { ...detMask.C, reasons: [...detMask.C.reasons] },
-    };
-    if (!rawProbs) {
-        const scorer = options.scorer ?? createDecisionScorer(u.config);
-        scorerName = scorer.name;
-        const { records } = compileProject(u.root, u.config, u.registry, u.engine, { write: false });
-        const ctxRes = buildContext(u.root, u.config, u.registry, u.engine, records, validated.character, validated.asOf, {
-            fullState: false,
-            story: options.story ?? validated.book,
-        });
-        const ctxMd = ctxRes.bundle ? renderMarkdown(ctxRes.bundle) : `Character: ${validated.character}`;
-        const scored = await scoreBriefWithScorer(scorer, validated, {
-            contextMarkdown: ctxMd,
-            sceneSetup: options.sceneSetup ?? '',
-            constraints: rules,
-            leakThreshold: u.config.probabilistic.escalation.leakThreshold,
-        });
-        rawProbs = scored.rawProbs;
-        for (const id of MOVE_IDS) {
-            const sem = scored.semanticMask[id];
-            if (sem?.masked) {
-                combinedMask[id].masked = true;
-                combinedMask[id].reasons.push(...sem.reasons);
-            }
-        }
-    }
-    const beatType = options.beatType ?? validated.beatType;
-    const samplingCfg = u.config.probabilistic.sampling;
-    const temperature = options.temperature ??
-        (beatType && samplingCfg.beatTemperatures[beatType] !== undefined
-            ? samplingCfg.beatTemperatures[beatType]
-            : samplingCfg.temperature);
-    return sampleCharacterMove(validated, {
-        rawProbs,
-        mask: combinedMask,
-        floor: options.floor ?? samplingCfg.floor,
-        temperature,
-        reroll: options.reroll,
-        scorer: scorerName,
-    });
-}
-/**
- * Samples a batch of 3-Move Character Briefs in a single invocation,
- * preserving deterministic per-character seeds and returning all roll logs.
- */
-export async function sampleBriefs(input, briefs, options = {}) {
-    const u = open(input);
-    const outcomes = [];
-    const logs = [];
-    const errors = [];
-    for (const raw of briefs) {
-        const validated = CharacterBriefSchema.parse(raw);
-        const outcome = await sampleBrief(u, validated, options);
-        outcomes.push({ brief: validated, outcome });
-        if (outcome.ok && outcome.log) {
-            logs.push(outcome.log);
-        }
-        else {
-            errors.push(`${validated.character}: ${outcome.error ?? 'Sampling failed.'}`);
-        }
-    }
-    return { outcomes, logs, errors };
-}
-/**
- * Chains `sampleBriefs` -> `composeNarrator` in a single Scene-Mode ensemble
- * invocation, enforcing the POV-locked narrator handoff firewall.
- */
-export async function sceneRun(input, briefs, options) {
-    const u = open(input);
-    if (briefs.length === 0) {
-        return { logs: [], errors: ['sceneRun requires at least one character brief.'] };
-    }
-    const sampled = await sampleBriefs(u, briefs, options);
-    if (sampled.errors.length > 0) {
-        return { logs: sampled.logs, errors: sampled.errors };
-    }
-    const winningMoves = sampled.outcomes.map(({ brief, outcome }) => ({
-        character: brief.character,
-        move: outcome.log.chosenMove,
-    }));
-    const first = sampled.outcomes[0].brief;
-    const composed = composeNarrator(u, {
-        book: options.book ?? first.book,
-        chapter: options.chapter ?? first.chapter,
-        asOf: options.asOf ?? first.asOf,
-        povCharacter: options.povCharacter,
-        sceneSetup: options.sceneSetup ?? '',
-        winningMoves,
-        writingGuidePath: options.writingGuidePath,
-    });
-    return {
-        logs: sampled.logs,
-        bundle: composed.bundle,
-        errors: composed.errors,
-    };
-}
 /** Safely shifts chapter filenames, frontmatter `chapter:` numbers, and `#/### Chapter <Word>` headings. */
 export function renumber(input, options) {
     const u = open(input);
     return renumberChapters(u.root, u.engine, options);
-}
-/** Assembles a POV-locked Single Narrator Pen Handoff bundle. */
-export function composeNarrator(input, options) {
-    const u = open(input);
-    const writingGuidePath = options.writingGuidePath ?? u.config.probabilistic.review.paths.writingGuide;
-    return composeNarratorBundle({
-        ...options,
-        writingGuidePath,
-        projectRoot: u.root,
-        ufs: u.engine.ufs,
-    });
 }
 /** Assembles deterministic temporal review slices for the 6-lens review board. Never writes to disk. */
 export function reviewSlices(input, options) {
