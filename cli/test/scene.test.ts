@@ -471,6 +471,16 @@ She has been lying about it lately.
     });
   });
 
+  test('flags a span counted up to now', () => {
+    const codex = `# Emma\n\n## Overview\n\nShe has lived in Brooklyn for about eight years now.\n`;
+    withUniverse({ 'codex/entities.yaml': REGISTRY, 'codex/characters/emma.md': codex }, (root) => {
+      appendConfig(root, `context:\n  codex:\n    include: [Overview]\n`);
+      const hits = pinakes.lint(root).diagnostics.filter((d) => d.rule === 'codex-relative-time');
+      assert.equal(hits.length, 1, JSON.stringify(hits));
+      assert.match(hits[0].message, /'eight years now' under 'Overview'/);
+    });
+  });
+
   test('stays quiet when the codex shows nothing', () => {
     withUniverse({ 'codex/entities.yaml': REGISTRY, 'codex/characters/emma.md': CODEX }, (root) => {
       const { diagnostics } = pinakes.lint(root);

@@ -188,6 +188,77 @@ characters_present: [Emma, Leo]
   });
 });
 
+describe('1b. Witness check reads only what the character says or recounts', () => {
+  const PRIOR = `---
+chapter: 1
+title: "The Pantry"
+date: "2026-10-01"
+location: ["The Bar"]
+pov: Emma
+characters_present: [Emma]
+---
+Emma found the cracked porcelain teacup wedged behind the flour tins near midnight.
+`;
+  function chapterTwo(pov: string, body: string): string {
+    return `---
+chapter: 2
+title: "Next Morning"
+date: "2026-10-02"
+location: ["The Bar"]
+pov: ${pov}
+characters_present: [Emma, Leo]
+---
+${body}
+`;
+  }
+  async function witnessFindings(chapter2: string) {
+    const files: Files = {
+      'codex/entities.yaml': REGISTRY,
+      'stories/01_book/chapters/01_one.md': PRIOR,
+      'stories/01_book/chapters/02_two.md': chapter2,
+    };
+    return new Promise<Array<{ issue: string }>>((resolve, reject) => {
+      withUniverse(files, (root) => {
+        const flash = new pinakes.MockDecisionScorer({}, 'mock-flash');
+        pinakes
+          .reviewPrepass(root, { story: '01_book', chapter: 2, flashScorer: flash })
+          .then(({ result }) => resolve((result?.findings ?? []).filter((f) => f.issue.includes('Off-page knowledge check'))))
+          .catch(reject);
+      });
+    });
+  }
+
+  test('speech belongs to the character the narration names first, not one named after', async () => {
+    const found = await witnessFindings(
+      chapterTwo('Emma', `"Morning," Emma said, sliding the cracked porcelain teacup from behind the flour tins toward Leo.`)
+    );
+    assert.deepEqual(found.map((f) => f.issue), []);
+  });
+
+  test('plain POV narration is the scene, not a recount', async () => {
+    const found = await witnessFindings(
+      chapterTwo('Leo', `"Morning," he said. The cracked porcelain teacup still sat behind the flour tins.`)
+    );
+    assert.deepEqual(found.map((f) => f.issue), []);
+  });
+
+  test('a recount the character speaks is still flagged', async () => {
+    const found = await witnessFindings(
+      chapterTwo('Emma', `"You found the cracked porcelain teacup behind the flour tins," Leo said.`)
+    );
+    assert.equal(found.length, 1);
+    assert.match(found[0].issue, /Leo/);
+  });
+
+  test('POV narration that remembers is still flagged', async () => {
+    const found = await witnessFindings(
+      chapterTwo('Leo', `He remembered the cracked porcelain teacup behind the flour tins.`)
+    );
+    assert.equal(found.length, 1);
+    assert.match(found[0].issue, /Leo/);
+  });
+});
+
 describe('2. Calendar & day-of-week lint checks', () => {
   test('day-of-week-mismatch fails lint when day: disagrees with ISO date: and passes when matching', () => {
     // 2026-10-03 is a Saturday

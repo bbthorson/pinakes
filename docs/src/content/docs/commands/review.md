@@ -18,6 +18,16 @@ What each lens holds is in
 Its forward lenses read the outline and `interiority/`, so their slices are for
 the author and never for a drafting agent.
 
+The pre-pass also runs an **off-page knowledge check**, with no model. It warns
+when a character repeats a line, or at least three distinctive words of a beat,
+from an earlier chapter they weren't in, unless something in between bridges it
+(a text, a call, a witness telling them). Only what the character says counts:
+speech whose narration names them first (`"…," Leo said`), or, for the POV
+character, speech with no one else named and narration that remembers or
+recounts. A line that only mentions them, or describes the scene around them,
+isn't compared. The check reads one chapter at a time, so it can't see a bridge
+two chapters back; treat its warnings as questions.
+
 ## Options
 
 | Option | Required | Default | What it does |

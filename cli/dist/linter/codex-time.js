@@ -16,11 +16,11 @@ const COUNT = String.raw `(?:\d+|a|an|one|two|three|four|five|six|seven|eight|ni
 const UNIT = String.raw `(?:days?|weeks?|months?|years?)`;
 /**
  * Phrases whose meaning depends on the date the text is read: a count of time
- * from now ("three weeks ago", "two months out"), or a word for the present
+ * from now ("three weeks ago", "two months out", "eight years now"), or a word for the present
  * ("lately", "right now", "these days"). "The next week" is narrative time,
  * anchored to the event before it, so it isn't flagged.
  */
-export const RELATIVE_TIME_RE = new RegExp(String.raw `\b(?:${COUNT}\s+${UNIT}\s+(?:ago|out|from now)|lately|these days|nowadays|right now|at the moment|(?<!\bthe\s)(?:this|last|next)\s+(?:week|month))\b`, 'giu');
+export const RELATIVE_TIME_RE = new RegExp(String.raw `\b(?:${COUNT}\s+${UNIT}\s+(?:ago|out|from now|now)|lately|these days|nowadays|right now|at the moment|(?<!\bthe\s)(?:this|last|next)\s+(?:week|month))\b`, 'giu');
 export function codexRelativeTimeDiagnostics(root, config, registry, engine) {
     const severity = config.rules['codex-relative-time'];
     if (severity === 'off')
