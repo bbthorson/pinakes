@@ -38,6 +38,26 @@ Because generative LLMs are poorly calibrated when scoring their own options, `p
 
 Before sampling, Pinakes evaluates active `doNotReveal` and `heldSecrets` rules (`holdUntil` aware) both deterministically and (when using a scorer) via binary semantic gates in the same batched pass, zeroing out moves that prematurely reveal held beats.
 
+Each rule is checked against the move fields in its `checkFields` (default `say`, `tactic`, `physicalTell`):
+
+- **`terms`** match as whole words or phrases, ignoring case: `"trust fund"` masks "Trust fund kid" but not "trust funding".
+- **`patterns`** are regular expressions, also matched ignoring case. Use them when the secret is a relation rather than a word. An invalid pattern masks every move (fail closed).
+- **`description`** is what the semantic gate asks the scorer about, and what `review --prepass` checks a chapter for. It is never put in a brief.
+- **`holdUntil`** (`book`, `chapter`, `date`) is when the rule stops applying. Omitted, it applies forever.
+
+A term that also names something the story shows openly masks every move that mentions it. If a family name is on the page but the character's tie to it is secret, hold the tie, not the name:
+
+```yaml
+probabilistic:
+  heldSecrets:
+    - id: char-b-family
+      description: "That CharB is an Ashby by birth. Naming the Ashbys as hosts is not a leak; linking CharB to them is"
+      terms: ["CharB Ashby", "born an Ashby"]
+      patterns:
+        - '\b(?:his|CharB[''’]s)\s+(?:own\s+)?(?:family|parents|cousins?)\b[^.!?\n]{0,60}\bAshbys?\b'
+      holdUntil: { book: book6 }
+```
+
 The sampler draws deterministically using `sha256("<book>:<chapter>:<date>:<character>[:reroll]")`, applies a plausibility `floor` (default `0.08`) and `temperature` (default `0.85`, configurable per `beatType`), and emits a structured roll log:
 
 ```sh

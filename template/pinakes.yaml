@@ -75,7 +75,7 @@ paths:
 #   craftVocabulary:
 #     - "red herring(?:s)?"
 #     - "(?<!poppy[- ]|sesame[- ]|caraway[- ]|mustard[- ]|sunflower[- ]|pumpkin[- ])\\bseed(?:s|ed|ing)?\\b"
-#   heldSecrets: []
+#   heldSecrets: []      # terms, patterns, description, holdUntil: see the docs, "Probabilistic writing"
 #   doNotReveal: []
 #   review:
 #     priorChapters: 3
