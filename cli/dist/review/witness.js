@@ -20,6 +20,40 @@ const STOPWORDS = new Set([
 ]);
 const HANDOFF_CUE_RE = /\b(texted|text message|messaged|message from|called|phone call|voicemail|emailed|email from|group chat|filled (?:me|him|her|them|us) in|caught (?:me|him|her|them|us) up|told (?:me|him|her|them|us)|heard from|word got|passed along|handoff|briefed|wrote to|note from|letter from|dm'?d|sent (?:a |me |him |her )?(?:text|message|note|photo|screenshot))\b/i;
 const RECOUNT_OR_SPEECH_RE = /\b(said|asked|replied|whispered|quoted|recalled|remembered|mentioned|told|brought up|repeated|added|muttered|snapped|murmured|recounted|pointed out|observed|reminded|echoed|earlier|last night|yesterday)\b/i;
+/**
+ * Narration that reports a recount: someone telling, describing or recalling
+ * what happened. Narration without one of these is the scene itself, and
+ * sharing a few words with an earlier chapter means nothing.
+ */
+const NARRATED_RECOUNT_RE = /\b(told|tells|telling|recounted|recounts|described|describes|explained|explains|mentioned|mentions|repeated|quoted|recalled|recalls|remembered|remembers|reminded|filled (?:\w+ )?in on|brought up|went over|walked (?:\w+ )?through what|said that|says that|heard (?:that|about)|knew (?:that|about))\b/i;
+/**
+ * Splits a line into what is spoken (inside quotes) and what is narration.
+ * An opening quote with no close runs to the end of the line, as a speech
+ * continued into the next paragraph does.
+ */
+function splitSpeech(text) {
+    const speech = [];
+    const narration = [];
+    let i = 0;
+    const open = /["“]/g;
+    let m;
+    while ((m = open.exec(text))) {
+        narration.push(text.slice(i, m.index));
+        const rest = text.slice(m.index + 1);
+        const close = rest.search(/["”]/);
+        if (close < 0) {
+            speech.push(rest);
+            i = text.length;
+            break;
+        }
+        speech.push(rest.slice(0, close));
+        i = m.index + 1 + close + 1;
+        open.lastIndex = i;
+    }
+    if (i < text.length)
+        narration.push(text.slice(i));
+    return { speech: speech.join(' '), narration: narration.join(' ') };
+}
 function escapeRegex(s) {
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -102,6 +136,31 @@ function tokenOverlapCount(a, b) {
     return n;
 }
 /**
+ * Text a character can be said to recount on this line, or null if none.
+ * `firstNamed` is whether they are the first character the narration names,
+ * which in a dialogue line is the speaker ("Emma said, holding it so Sofia
+ * could see"); `anyNamed` is whether the narration names any character.
+ */
+function recountedText(entry, isPov, firstNamed, anyNamed) {
+    const theirs = firstNamed || (isPov && !anyNamed);
+    if (!theirs)
+        return null;
+    const parts = [];
+    if (entry.speech.trim())
+        parts.push(entry.speech);
+    // Narration counts only when it reports a recount: "Leo told them about
+    // the teacup", or the POV character remembering.
+    if (NARRATED_RECOUNT_RE.test(entry.narration))
+        parts.push(entry.narration);
+    return parts.length ? parts.join(' ') : null;
+}
+/** Index of the first match of `re` in `text`, or -1. */
+function firstIndex(re, text) {
+    const flags = re.flags.replace('g', '').replace('y', '');
+    const m = new RegExp(re.source, flags).exec(text);
+    return m ? m.index : -1;
+}
+/**
  * Flags characters in Chapter N who recount or quote a specific on-page beat
  * from an earlier chapter where they were not in `characters_present` and no
  * intervening message/handoff scene bridges them.
@@ -123,7 +182,11 @@ export function detectWitnessKnowledgeIssues(input) {
         text,
         normalized: normalizeWords(text).join(' '),
         tokens: contentTokens(text, nameStop),
+        ...splitSpeech(text),
     }));
+    const allNameRes = input.targetCharacters
+        .map((c) => charRegexes.get(c.id))
+        .filter((re) => Boolean(re));
     const findings = [];
     for (let pIdx = 0; pIdx < input.priorChapters.length; pIdx++) {
         const prior = input.priorChapters[pIdx];
@@ -174,14 +237,24 @@ export function detectWitnessKnowledgeIssues(input) {
                 }
                 if (bridgedInTarget || reportedForPair)
                     continue;
-                const attributedToChar = mentionsChar ||
-                    (input.targetPovId === char.id && !mentionsWitness && !witnessRegexes.some((re) => re.test(entry.text)));
-                if (!attributedToChar)
+                // Only what the character says, or narration reporting their recount,
+                // is compared. A line that merely names them, or describes the scene
+                // around them, shares words with earlier chapters by chance.
+                const isPov = input.targetPovId === char.id;
+                if (!isPov && !mentionsChar)
                     continue;
+                const named = allNameRes.map((re) => firstIndex(re, entry.narration)).filter((i) => i >= 0);
+                const own = charRe ? firstIndex(charRe, entry.narration) : -1;
+                const firstNamed = own >= 0 && named.every((i) => i >= own);
+                const recounted = recountedText(entry, isPov, firstNamed, named.length > 0);
+                if (!recounted)
+                    continue;
+                const recountedNormalized = normalizeWords(recounted).join(' ');
+                const recountedTokens = contentTokens(recounted, nameStop);
                 // 1. Direct quote echo from prior chapter
                 let matchedSnippet = null;
                 for (const q of priorQuotes) {
-                    if (!quoteOverlap(entry.normalized, q))
+                    if (!quoteOverlap(recountedNormalized, q))
                         continue;
                     const alreadySpokenByWitness = witnessIntroducedLines.some((wl) => quoteOverlap(wl.normalized, q));
                     if (!alreadySpokenByWitness) {
@@ -192,7 +265,7 @@ export function detectWitnessKnowledgeIssues(input) {
                 // 2. Specific on-page beat recounting (requires dialogue or recounting verb + >= 3 shared distinctive tokens)
                 if (!matchedSnippet && (/["“]/.test(entry.text) || RECOUNT_OR_SPEECH_RE.test(entry.text))) {
                     for (const beat of priorBeats) {
-                        if (tokenOverlapCount(entry.tokens, beat.tokens) >= 3) {
+                        if (tokenOverlapCount(recountedTokens, beat.tokens) >= 3) {
                             const alreadySpokenByWitness = witnessIntroducedLines.some((wl) => tokenOverlapCount(wl.tokens, beat.tokens) >= 3);
                             if (!alreadySpokenByWitness) {
                                 matchedSnippet = beat.raw.length > 80 ? beat.raw.slice(0, 77) + '...' : beat.raw;

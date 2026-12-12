@@ -63,6 +63,42 @@ const HANDOFF_CUE_RE =
 const RECOUNT_OR_SPEECH_RE =
   /\b(said|asked|replied|whispered|quoted|recalled|remembered|mentioned|told|brought up|repeated|added|muttered|snapped|murmured|recounted|pointed out|observed|reminded|echoed|earlier|last night|yesterday)\b/i;
 
+/**
+ * Narration that reports a recount: someone telling, describing or recalling
+ * what happened. Narration without one of these is the scene itself, and
+ * sharing a few words with an earlier chapter means nothing.
+ */
+const NARRATED_RECOUNT_RE =
+  /\b(told|tells|telling|recounted|recounts|described|describes|explained|explains|mentioned|mentions|repeated|quoted|recalled|recalls|remembered|remembers|reminded|filled (?:\w+ )?in on|brought up|went over|walked (?:\w+ )?through what|said that|says that|heard (?:that|about)|knew (?:that|about))\b/i;
+
+/**
+ * Splits a line into what is spoken (inside quotes) and what is narration.
+ * An opening quote with no close runs to the end of the line, as a speech
+ * continued into the next paragraph does.
+ */
+function splitSpeech(text: string): { speech: string; narration: string } {
+  const speech: string[] = [];
+  const narration: string[] = [];
+  let i = 0;
+  const open = /["“]/g;
+  let m: RegExpExecArray | null;
+  while ((m = open.exec(text))) {
+    narration.push(text.slice(i, m.index));
+    const rest = text.slice(m.index + 1);
+    const close = rest.search(/["”]/);
+    if (close < 0) {
+      speech.push(rest);
+      i = text.length;
+      break;
+    }
+    speech.push(rest.slice(0, close));
+    i = m.index + 1 + close + 1;
+    open.lastIndex = i;
+  }
+  if (i < text.length) narration.push(text.slice(i));
+  return { speech: speech.join(' '), narration: narration.join(' ') };
+}
+
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -160,6 +196,34 @@ interface LineEntry {
   text: string;
   normalized: string;
   tokens: Set<string>;
+  /** What is said in quotes on this line. */
+  speech: string;
+  /** Everything outside the quotes. */
+  narration: string;
+}
+
+/**
+ * Text a character can be said to recount on this line, or null if none.
+ * `firstNamed` is whether they are the first character the narration names,
+ * which in a dialogue line is the speaker ("Emma said, holding it so Sofia
+ * could see"); `anyNamed` is whether the narration names any character.
+ */
+function recountedText(entry: LineEntry, isPov: boolean, firstNamed: boolean, anyNamed: boolean): string | null {
+  const theirs = firstNamed || (isPov && !anyNamed);
+  if (!theirs) return null;
+  const parts: string[] = [];
+  if (entry.speech.trim()) parts.push(entry.speech);
+  // Narration counts only when it reports a recount: "Leo told them about
+  // the teacup", or the POV character remembering.
+  if (NARRATED_RECOUNT_RE.test(entry.narration)) parts.push(entry.narration);
+  return parts.length ? parts.join(' ') : null;
+}
+
+/** Index of the first match of `re` in `text`, or -1. */
+function firstIndex(re: RegExp, text: string): number {
+  const flags = re.flags.replace('g', '').replace('y', '');
+  const m = new RegExp(re.source, flags).exec(text);
+  return m ? m.index : -1;
 }
 
 /**
@@ -184,7 +248,11 @@ export function detectWitnessKnowledgeIssues(input: WitnessCheckInput): ReviewFi
     text,
     normalized: normalizeWords(text).join(' '),
     tokens: contentTokens(text, nameStop),
+    ...splitSpeech(text),
   }));
+  const allNameRes = input.targetCharacters
+    .map((c) => charRegexes.get(c.id))
+    .filter((re): re is RegExp => Boolean(re));
 
   const findings: ReviewFinding[] = [];
 
@@ -241,15 +309,23 @@ export function detectWitnessKnowledgeIssues(input: WitnessCheckInput): ReviewFi
 
         if (bridgedInTarget || reportedForPair) continue;
 
-        const attributedToChar =
-          mentionsChar ||
-          (input.targetPovId === char.id && !mentionsWitness && !witnessRegexes.some((re) => re.test(entry.text)));
-        if (!attributedToChar) continue;
+        // Only what the character says, or narration reporting their recount,
+        // is compared. A line that merely names them, or describes the scene
+        // around them, shares words with earlier chapters by chance.
+        const isPov = input.targetPovId === char.id;
+        if (!isPov && !mentionsChar) continue;
+        const named = allNameRes.map((re) => firstIndex(re, entry.narration)).filter((i) => i >= 0);
+        const own = charRe ? firstIndex(charRe, entry.narration) : -1;
+        const firstNamed = own >= 0 && named.every((i) => i >= own);
+        const recounted = recountedText(entry, isPov, firstNamed, named.length > 0);
+        if (!recounted) continue;
+        const recountedNormalized = normalizeWords(recounted).join(' ');
+        const recountedTokens = contentTokens(recounted, nameStop);
 
         // 1. Direct quote echo from prior chapter
         let matchedSnippet: string | null = null;
         for (const q of priorQuotes) {
-          if (!quoteOverlap(entry.normalized, q)) continue;
+          if (!quoteOverlap(recountedNormalized, q)) continue;
           const alreadySpokenByWitness = witnessIntroducedLines.some((wl) => quoteOverlap(wl.normalized, q));
           if (!alreadySpokenByWitness) {
             matchedSnippet = q.raw.length > 80 ? q.raw.slice(0, 77) + '...' : q.raw;
@@ -260,7 +336,7 @@ export function detectWitnessKnowledgeIssues(input: WitnessCheckInput): ReviewFi
         // 2. Specific on-page beat recounting (requires dialogue or recounting verb + >= 3 shared distinctive tokens)
         if (!matchedSnippet && (/["“]/.test(entry.text) || RECOUNT_OR_SPEECH_RE.test(entry.text))) {
           for (const beat of priorBeats) {
-            if (tokenOverlapCount(entry.tokens, beat.tokens) >= 3) {
+            if (tokenOverlapCount(recountedTokens, beat.tokens) >= 3) {
               const alreadySpokenByWitness = witnessIntroducedLines.some(
                 (wl) => tokenOverlapCount(wl.tokens, beat.tokens) >= 3
               );
