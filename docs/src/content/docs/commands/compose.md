@@ -24,6 +24,8 @@ The detail is in
 | `--setup <file>` |  |  | Scene setup file |
 | `--setup-text <text>` |  |  | Inline scene setup text |
 | `--writing-guide <file>` |  |  | Path to writing guide (overrides pinakes.yaml) |
+| `--intent <file>` |  |  | Narrator-only direction for the scene (never sent to a character) |
+| `--intent-text <text>` |  |  | Inline narrator-only direction |
 | `--book <key>` |  |  | Book key metadata |
 | `--chapter <num>` |  |  | Chapter number metadata |
 | `--as-of <date>` |  |  | Story date metadata |

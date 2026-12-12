@@ -82,6 +82,7 @@ pinakes sample -b emma_brief.json --scorer clef --beat-type plot-pivot --log emm
 `pinakes compose` assembles a POV-locked Narrator input bundle from winning moves:
 - The **POV character** receives their full winning move (`tactic`, `notice`, `say`, `holdBack`, `physicalTell`).
 - Every **non-POV character** has `notice`, `holdBack`, and `tactic` **stripped in code**, exposing only their observable surface (`say` + `physicalTell`).
+- **Intent** (`--intent`, or `intent:` in a scene file) is the author's direction for where the scene should land. It goes into the handoff for the narrator only, never into a brief, the writer or the scorer, so the arc can steer the prose without the characters knowing it.
 - A **remote** non-POV character (`presence: remote` on the move, `--remote` on `scene-run`, or in a scene file) loses `physicalTell` too: in a group chat or on a call, the POV character sees only what they send. The handoff adds a guidance line saying so.
 
 ```sh
@@ -138,4 +139,4 @@ pinakes scene scenes/ch01-kitchen/scene.yaml --stage brief
 pinakes scene scenes/ch01-kitchen/scene.yaml --estimate
 ```
 
-Each stage writes its files next to the scene file and reads the previous stage's, so you can stop, edit a file and resume. See [`pinakes scene`](/pinakes/commands/scene/).
+The setup goes to every character; `intent` goes only to the narrator. Each character's moves are a separate request with only their own brief, and a character can have their own writer model. Each stage writes its files next to the scene file and reads the previous stage's, so you can stop, edit a file and resume. See [`pinakes scene`](/pinakes/commands/scene/).

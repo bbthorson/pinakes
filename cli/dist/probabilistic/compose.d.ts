@@ -13,6 +13,8 @@ export interface ComposeNarratorOptions {
     asOf?: string;
     povCharacter: string;
     sceneSetup: string;
+    /** Narrator-only direction: where the scene should land. Never sent to a character. */
+    intent?: string;
     winningMoves: WinningCharacterMove[];
     writingGuidePath?: string;
     projectRoot?: string;

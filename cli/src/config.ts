@@ -320,6 +320,8 @@ export const ConfigSchema = z.object({
           maxTokens: z.number().int().positive().default(16000),
           /** Server-side refusal fallback (`fallbacks: "default"`). */
           fallbacks: z.boolean().default(true),
+          /** Characters written at once. Each is its own request with only its own brief. */
+          concurrency: z.number().int().positive().default(4),
         })
         .default({}),
       escalation: z

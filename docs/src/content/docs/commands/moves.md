@@ -14,6 +14,10 @@ pinakes moves -s book3 -c 1 --as-of 2026-11-30 --characters "Emma,Olivia" \
   --setup scene_setup.md -o scratch/moves/
 ```
 
+Each character is a separate request carrying only their own brief, so no
+character's moves can see another's. Up to `probabilistic.writer.concurrency`
+requests run at once.
+
 Each file it writes is a brief JSON ready for [`sample`](/pinakes/commands/sample/),
 with `briefModel` and `reasoningEffort` filled in. Token use and cost go to
 stderr.
@@ -41,6 +45,7 @@ probabilistic:
     apiKeyEnv: ANTHROPIC_API_KEY
     maxTokens: 16000
     fallbacks: true            # server-side refusal fallback
+    concurrency: 4             # characters written at once
 ```
 
 A matching [`briefRouting`](/pinakes/probabilistic-layer/#cognitive-state-brief-routing-probabilisticbriefrouting)

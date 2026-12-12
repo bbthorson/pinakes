@@ -23,13 +23,28 @@ asOf: "2026-11-30"
 pov: Emma                # must be one of the characters
 beatType: banter         # optional
 setupFile: setup.md      # or `setup:` with the text inline
+intent: >-               # narrator only; or `intentFile:`
+  Emma's Sunday offer goes unanswered.
 characters:
   - name: Emma
   - name: Olivia
     presence: remote     # in-room (default) or remote
+    writer:              # optional: this character's own model and effort
+      model: claude-sonnet-5-5
 # optional: reroll, scorer (clef | clef-flash | llm | mock), floor,
 # temperature, writingGuide, writer: { model, effort }
 ```
+
+**Setup and intent go to different readers.** Every character's brief carries
+the setup, so whatever it says, the characters know. `intent` is where the
+scene should land, and it goes only into the handoff, for the narrator: never
+into a brief, the writer's requests or the scorer. Put the arc there, not in
+the setup.
+
+**Each character is a separate request.** The moves stage sends one request
+per character, carrying only that character's brief, and runs up to
+`probabilistic.writer.concurrency` (default 4) at once. A character's own
+`writer` settings win over the scene's; `--model` wins over both.
 
 A **remote** character's brief tells them they're not in the room, so their
 moves aim at what they'd send. In the handoff they keep what they say and lose
@@ -42,7 +57,7 @@ their physical tell.
 | `brief` | the scene file, the universe | `briefs/<character>.md`: the prompt the writer sees |
 | `moves` | the briefs | `moves/<character>.json`, from the blind writer |
 | `sample` | `moves/` | `rolls/<character>.json`, seeded `book:chapter:date:character:scene[:reroll]` |
-| `compose` | `rolls/` | `handoff.md`, `handoff.json` |
+| `compose` | `rolls/`, `intent` | `handoff.md`, `handoff.json` |
 
 Every run writes `manifest.json`: the scene file's hash, the stages run, and
 per character the brief hash, where the moves came from (`writer` or `hand`),

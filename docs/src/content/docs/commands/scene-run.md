@@ -23,6 +23,8 @@ It fails, writing nothing, if any brief can't be sampled.
 | `--setup <file>` |  |  | Scene setup file |
 | `--setup-text <text>` |  |  | Inline scene setup text |
 | `--writing-guide <file>` |  |  | Path to writing guide (overrides pinakes.yaml) |
+| `--intent <file>` |  |  | Narrator-only direction for the scene (never sent to a character or the scorer) |
+| `--intent-text <text>` |  |  | Inline narrator-only direction |
 | `--remote <list>` |  |  | Comma-separated characters not in the POV character's room (no physical tell) |
 | `--floor <num>` |  |  | Plausibility floor (default from pinakes.yaml or 0.08) |
 | `--temp <num>` |  |  | Sampling temperature (default from pinakes.yaml or 0.85) |

@@ -59,6 +59,7 @@ paths:
 #     apiKeyEnv: ANTHROPIC_API_KEY      # unset: the moves stage fails, nothing else is tried
 #     maxTokens: 16000
 #     fallbacks: true                   # server-side refusal fallback
+#     concurrency: 4                    # characters written at once, one request each
 #   briefRouting:                       # a matching rule's model/effort win over `writer`
 #     default:
 #       reasoningEffort: "medium"

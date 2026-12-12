@@ -308,6 +308,11 @@ export interface NarratorHandoffBundle {
     chapter?: number | string;
     asOf?: string;
     sceneSetup: string;
+    /**
+     * The author's direction for this scene, for the narrator only. It never
+     * reaches a brief, the move writer or the scorer.
+     */
+    intent?: string;
     pov: PovCharacterMove;
     others: ObservableCharacterMove[];
     writingGuide?: {

@@ -93,6 +93,7 @@ export function composeNarratorBundle(options) {
             ...(options.chapter !== undefined ? { chapter: options.chapter } : {}),
             ...(options.asOf ? { asOf: options.asOf } : {}),
             sceneSetup: options.sceneSetup,
+            ...(options.intent?.trim() ? { intent: options.intent.trim() } : {}),
             pov,
             others,
             ...(writingGuide ? { writingGuide } : {}),
@@ -116,6 +117,9 @@ export function renderNarratorBundleMarkdown(bundle) {
         .join(' | ');
     out.push('# Single Narrator Pen Handoff Bundle', '', meta, '');
     out.push('## Scene Setup', '', bundle.sceneSetup.trim() || '_No scene setup provided._', '');
+    if (bundle.intent) {
+        out.push('## Author Intent (Narrator Only)', '', '_No character was given this. Steer the scene toward it through what they say and do; never put it in their heads._', '', bundle.intent, '');
+    }
     out.push(`## POV Character — ${bundle.pov.character} (Full Interiority, Move ${bundle.pov.id})`, '');
     out.push(`- **Tactic:** ${bundle.pov.tactic}`);
     out.push(`- **Notice:** ${bundle.pov.notice}`);

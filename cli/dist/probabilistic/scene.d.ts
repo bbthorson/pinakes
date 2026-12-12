@@ -44,6 +44,8 @@ export interface SampleBriefsResult {
 export declare function sampleBriefs(input: UniverseInput, briefs: CharacterBrief[], options?: SampleBriefOptions): Promise<SampleBriefsResult>;
 export interface SceneRunOptions extends SampleBriefOptions {
     povCharacter: string;
+    /** Narrator-only direction; goes into the handoff, never to the scorer. */
+    intent?: string;
     /** Characters not in the POV character's room, by name. Default: everyone in-room. */
     presence?: Record<string, Presence>;
     book?: string;
@@ -84,6 +86,14 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     setup: z.ZodOptional<z.ZodString>;
     /** Scene setup file, relative to the scene file. */
     setupFile: z.ZodOptional<z.ZodString>;
+    /**
+     * Where the scene should land, for the narrator only: it goes into the
+     * handoff and never into a brief, the writer's request or the scorer.
+     * Give this or `intentFile`.
+     */
+    intent: z.ZodOptional<z.ZodString>;
+    /** Intent file, relative to the scene file. */
+    intentFile: z.ZodOptional<z.ZodString>;
     reroll: z.ZodOptional<z.ZodUnion<[z.ZodString, z.ZodNumber]>>;
     scorer: z.ZodOptional<z.ZodEnum<["clef", "clef-flash", "llm", "mock"]>>;
     floor: z.ZodOptional<z.ZodNumber>;
@@ -92,11 +102,30 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     characters: z.ZodArray<z.ZodObject<{
         name: z.ZodString;
         presence: z.ZodDefault<z.ZodEnum<["in-room", "remote"]>>;
+        /** This character's own writer model and effort, over the scene's. */
+        writer: z.ZodOptional<z.ZodObject<{
+            model: z.ZodOptional<z.ZodString>;
+            effort: z.ZodOptional<z.ZodEnum<["low", "medium", "high", "xhigh", "max"]>>;
+        }, "strip", z.ZodTypeAny, {
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        }, {
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        }>>;
     }, "strip", z.ZodTypeAny, {
         name: string;
         presence: "in-room" | "remote";
+        writer?: {
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        } | undefined;
     }, {
         name: string;
+        writer?: {
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        } | undefined;
         presence?: "in-room" | "remote" | undefined;
     }>, "many">;
     writer: z.ZodOptional<z.ZodObject<{
@@ -113,6 +142,10 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     characters: {
         name: string;
         presence: "in-room" | "remote";
+        writer?: {
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        } | undefined;
     }[];
     id: string;
     chapter: string | number;
@@ -130,11 +163,17 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     book?: string | undefined;
     writingGuide?: string | undefined;
     reroll?: string | number | undefined;
+    intent?: string | undefined;
     setup?: string | undefined;
     setupFile?: string | undefined;
+    intentFile?: string | undefined;
 }, {
     characters: {
         name: string;
+        writer?: {
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        } | undefined;
         presence?: "in-room" | "remote" | undefined;
     }[];
     id: string;
@@ -153,12 +192,18 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     book?: string | undefined;
     writingGuide?: string | undefined;
     reroll?: string | number | undefined;
+    intent?: string | undefined;
     setup?: string | undefined;
     setupFile?: string | undefined;
+    intentFile?: string | undefined;
 }>, {
     characters: {
         name: string;
         presence: "in-room" | "remote";
+        writer?: {
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        } | undefined;
     }[];
     id: string;
     chapter: string | number;
@@ -176,11 +221,17 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     book?: string | undefined;
     writingGuide?: string | undefined;
     reroll?: string | number | undefined;
+    intent?: string | undefined;
     setup?: string | undefined;
     setupFile?: string | undefined;
+    intentFile?: string | undefined;
 }, {
     characters: {
         name: string;
+        writer?: {
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        } | undefined;
         presence?: "in-room" | "remote" | undefined;
     }[];
     id: string;
@@ -199,8 +250,10 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     book?: string | undefined;
     writingGuide?: string | undefined;
     reroll?: string | number | undefined;
+    intent?: string | undefined;
     setup?: string | undefined;
     setupFile?: string | undefined;
+    intentFile?: string | undefined;
 }>;
 export type SceneSpec = z.infer<typeof SceneSpecSchema>;
 export type SceneStage = 'brief' | 'moves' | 'sample' | 'compose';
@@ -264,6 +317,7 @@ export declare function characterSlug(name: string): string;
 export declare function loadSceneSpec(scenePath: string): {
     spec: SceneSpec;
     setup: string;
+    intent: string;
     specHash: string;
 };
 /**
@@ -282,3 +336,5 @@ export declare function loadSceneSpec(scenePath: string): {
  * cost.
  */
 export declare function runScene(options: RunSceneOptions): Promise<RunSceneResult>;
+/** Runs `fn` over `items` with at most `limit` in flight; results keep input order. */
+export declare function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]>;

@@ -20,6 +20,7 @@ import {
   sampleBriefs,
   sceneRun,
   runScene,
+  mapLimit,
   SCENE_STAGES,
   createWriterClient,
   estimateMoves,
@@ -323,7 +324,9 @@ const sceneRunCommand = program
   .option('--setup <file>', 'Scene setup file')
   .option('--setup-text <text>', 'Inline scene setup text')
   .option('--writing-guide <file>', 'Path to writing guide (overrides pinakes.yaml)')
-  .option('--remote <list>', 'Comma-separated characters not in the POV character\'s room (no physical tell)');
+  .option('--remote <list>', 'Comma-separated characters not in the POV character\'s room (no physical tell)')
+  .option('--intent <file>', 'Narrator-only direction for the scene (never sent to a character or the scorer)')
+  .option('--intent-text <text>', 'Inline narrator-only direction');
 addSamplingOptions(sceneRunCommand)
   .option('--log-dir <dir>', 'Optional directory to write one SampleRollLog JSON per character')
   .option('--book <key>', 'Book key metadata override')
@@ -351,6 +354,7 @@ addSamplingOptions(sceneRunCommand)
         scorer,
         sceneSetup,
         ...samplingFrom(options),
+        intent: readIntent(options),
         presence: Object.fromEntries(splitList(options.remote).map((n) => [n, 'remote' as const])),
         book: options.book,
         chapter: options.chapter,
@@ -411,8 +415,12 @@ addBriefOptions(movesCommand)
       const rules = collectConstraintRules(universe.config);
       const briefs: CharacterBrief[] = [];
       let failed = false;
-      for (const { bundle, settings } of items) {
-        const res = await writeCharacterMoves(client, bundle, settings, rules);
+      // One request per character, run side by side; reported in cast order.
+      const results = await mapLimit(items, universe.config.probabilistic.writer.concurrency, ({ bundle, settings }) =>
+        writeCharacterMoves(client, bundle, settings, rules)
+      );
+      for (const [i, { bundle }] of items.entries()) {
+        const res = results[i];
         if (res.usage) {
           const cost = res.usage.cost !== undefined ? `, $${res.usage.cost.toFixed(4)}` : '';
           console.error(`${bundle.character.displayName}: ${res.model}, ${res.usage.inputTokens} in / ${res.usage.outputTokens} out${cost}`);
@@ -486,6 +494,8 @@ program
   .option('--setup <file>', 'Scene setup file')
   .option('--setup-text <text>', 'Inline scene setup text')
   .option('--writing-guide <file>', 'Path to writing guide (overrides pinakes.yaml)')
+  .option('--intent <file>', 'Narrator-only direction for the scene (never sent to a character)')
+  .option('--intent-text <text>', 'Inline narrator-only direction')
   .option('--book <key>', 'Book key metadata')
   .option('--chapter <num>', 'Chapter number metadata')
   .option('--as-of <date>', 'Story date metadata')
@@ -523,6 +533,7 @@ program
         asOf: options.asOf,
         povCharacter: options.pov,
         sceneSetup,
+        intent: readIntent(options),
         winningMoves,
         writingGuidePath: options.writingGuide,
       });
@@ -856,6 +867,11 @@ function samplingFrom(options: any) {
     scene: options.scene as string | undefined,
     reroll: options.reroll as string | undefined,
   };
+}
+
+function readIntent(options: any): string | undefined {
+  if (options.intent) return fs.readFileSync(path.resolve(options.intent), 'utf-8');
+  return options.intentText;
 }
 
 function splitList(raw: unknown): string[] {

@@ -74,6 +74,7 @@ export {
   SCENE_STAGES,
   REMOTE_SETUP_NOTE,
   runScene,
+  mapLimit,
   loadSceneSpec,
   characterSlug,
   type SceneSpec,

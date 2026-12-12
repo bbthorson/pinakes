@@ -34,6 +34,15 @@ existing command, record or seed changes unless a new field is used.
 - **2026-12-12. A scene file is the unit of work** (§5), with resumable stages
   writing next to it. A moves file on disk wins over the writer, so moves can
   still be written or edited by hand.
+- **2026-12-12. Setup is for the characters, intent is for the narrator**
+  (§5). Every brief carries the setup, so it can't carry the arc. `intent`
+  goes into the handoff only, never into a brief, the writer or the scorer;
+  a test checks all three.
+- **2026-12-12. One request per character, run side by side** (§2). Each
+  request carries only that character's brief. Up to
+  `writer.concurrency` (default 4) run at once, and results are applied in
+  cast order so the files don't depend on timing. A scene can give a
+  character their own writer model and effort.
 - **2026-12-12. No `pinakes_scene` MCP tool** (§5). The hosted Worker has no
   disk to write stages to. MCP gets the pieces instead: `scene` on
   `pinakes_sample`, and `presence` on `pinakes_compose`'s moves.

@@ -322,6 +322,83 @@ characters:
     }
   });
 
+  test('intent reaches the handoff and nothing a character or the scorer sees', async () => {
+    const SECRET = 'INTENT-SENTINEL-7Q: leave the Sunday offer unanswered';
+    const root = makeUniverse({
+      'scenes/kitchen/scene.yaml': SCENE.replace('characters:', `intent: "${SECRET}"\ncharacters:`),
+    });
+    const scenePath = path.join(root, 'scenes/kitchen/scene.yaml');
+    const dir = path.dirname(scenePath);
+    try {
+      const { client, creates } = fakeClient();
+      const scored: string[] = [];
+      const inner = new pinakes.MockDecisionScorer();
+      const scorer: pinakes.DecisionScorer = {
+        name: 'recording',
+        async score(req) {
+          scored.push(JSON.stringify(req));
+          return inner.score(req);
+        },
+      };
+      const res = await pinakes.runScene({ universe: root, scenePath, writerClient: client, scorer });
+      assert.equal(res.ok, true, res.errors.join('\n'));
+      assert.equal(res.handoff!.intent, SECRET);
+      assert.match(fs.readFileSync(path.join(dir, 'handoff.md'), 'utf-8'), /## Author Intent \(Narrator Only\)[\s\S]*INTENT-SENTINEL-7Q/);
+      for (const f of fs.readdirSync(path.join(dir, 'briefs'))) {
+        assert.doesNotMatch(fs.readFileSync(path.join(dir, 'briefs', f), 'utf-8'), /INTENT-SENTINEL/, f);
+      }
+      assert.ok(creates.length > 0 && scored.length > 0);
+      for (const req of creates) assert.doesNotMatch(JSON.stringify(req), /INTENT-SENTINEL/);
+      for (const req of scored) assert.doesNotMatch(req, /INTENT-SENTINEL/);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('each character is its own request, carrying only their brief, with their own writer settings', async () => {
+    const root = makeUniverse({
+      'scenes/kitchen/scene.yaml': SCENE.replace(
+        '    presence: remote\n',
+        '    presence: remote\n    writer:\n      model: claude-sonnet-5-5\n      effort: high\n'
+      ),
+    });
+    const scenePath = path.join(root, 'scenes/kitchen/scene.yaml');
+    try {
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const { client, creates } = fakeClient();
+      const slow: pinakes.WriterClient = {
+        beta: {
+          messages: {
+            async create(params: any) {
+              inFlight++;
+              maxInFlight = Math.max(maxInFlight, inFlight);
+              await new Promise((r) => setTimeout(r, 20));
+              inFlight--;
+              return client.beta.messages.create(params);
+            },
+            countTokens: client.beta.messages.countTokens,
+          },
+        },
+      };
+      const res = await pinakes.runScene({ universe: root, scenePath, stages: ['brief', 'moves'], writerClient: slow });
+      assert.equal(res.ok, true, res.errors.join('\n'));
+      assert.equal(creates.length, 2);
+      assert.equal(maxInFlight, 2);
+      const byName = (n: string) => creates.find((r) => r.messages[0].content.includes(`Scene-Mode Brief Input — ${n}`));
+      const emma = byName('Emma');
+      const leo = byName('Leo');
+      for (const req of creates) assert.equal(req.messages.length, 1);
+      assert.doesNotMatch(emma.messages[0].content, /Scene-Mode Brief Input — Leo/);
+      assert.doesNotMatch(leo.messages[0].content, /Scene-Mode Brief Input — Emma/);
+      assert.equal(emma.model, 'claude-opus-5-5');
+      assert.equal(leo.model, 'claude-sonnet-5-5');
+      assert.equal(leo.output_config.effort, 'high');
+    } finally {
+      cleanup(root);
+    }
+  });
+
   test('a scene whose POV is not in the cast is refused', () => {
     withUniverse({ 'scene.yaml': SCENE.replace('pov: Emma', 'pov: Marta') }, (root) => {
       assert.throws(() => pinakes.loadSceneSpec(path.join(root, 'scene.yaml')), /POV character 'Marta'/);

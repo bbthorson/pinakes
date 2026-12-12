@@ -22,7 +22,7 @@ export { BUILTIN_BASINS, CORE_AFFECT_LABELS, buildAffectVocabulary, classifyAttr
 import { codexRelativeTimeDiagnostics } from './linter/codex-time.js';
 import { openUniverse, openMemoryUniverse, openInput as open } from './universe.js';
 export { openUniverse, openMemoryUniverse };
-export { briefBundles, sampleBrief, sampleBriefs, sceneRun, composeNarrator, SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, runScene, loadSceneSpec, characterSlug, } from './probabilistic/scene.js';
+export { briefBundles, sampleBrief, sampleBriefs, sceneRun, composeNarrator, SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, runScene, mapLimit, loadSceneSpec, characterSlug, } from './probabilistic/scene.js';
 export { MODEL_PRICES, PRICES_CHECKED, ESTIMATED_OUTPUT_TOKENS, MOVES_OUTPUT_SCHEMA, createWriterClient, estimateMoves, priceFor, renderEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, } from './probabilistic/writer.js';
 /** Runs every continuity check `pinakes lint` runs. Never writes or deletes anything. */
 export function lint(input) {

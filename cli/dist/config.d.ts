@@ -524,6 +524,8 @@ export declare const ConfigSchema: z.ZodObject<{
             maxTokens: z.ZodDefault<z.ZodNumber>;
             /** Server-side refusal fallback (`fallbacks: "default"`). */
             fallbacks: z.ZodDefault<z.ZodBoolean>;
+            /** Characters written at once. Each is its own request with only its own brief. */
+            concurrency: z.ZodDefault<z.ZodNumber>;
         }, "strip", z.ZodTypeAny, {
             provider: "anthropic";
             model: string;
@@ -531,6 +533,7 @@ export declare const ConfigSchema: z.ZodObject<{
             apiKeyEnv: string;
             maxTokens: number;
             fallbacks: boolean;
+            concurrency: number;
         }, {
             provider?: "anthropic" | undefined;
             model?: string | undefined;
@@ -538,6 +541,7 @@ export declare const ConfigSchema: z.ZodObject<{
             apiKeyEnv?: string | undefined;
             maxTokens?: number | undefined;
             fallbacks?: boolean | undefined;
+            concurrency?: number | undefined;
         }>>;
         escalation: z.ZodDefault<z.ZodObject<{
             lowConfidence: z.ZodDefault<z.ZodNumber>;
@@ -745,6 +749,7 @@ export declare const ConfigSchema: z.ZodObject<{
             apiKeyEnv: string;
             maxTokens: number;
             fallbacks: boolean;
+            concurrency: number;
         };
         escalation: {
             lowConfidence: number;
@@ -833,6 +838,7 @@ export declare const ConfigSchema: z.ZodObject<{
             apiKeyEnv?: string | undefined;
             maxTokens?: number | undefined;
             fallbacks?: boolean | undefined;
+            concurrency?: number | undefined;
         } | undefined;
         escalation?: {
             lowConfidence?: number | undefined;
@@ -1000,6 +1006,7 @@ export declare const ConfigSchema: z.ZodObject<{
             apiKeyEnv: string;
             maxTokens: number;
             fallbacks: boolean;
+            concurrency: number;
         };
         escalation: {
             lowConfidence: number;
@@ -1156,6 +1163,7 @@ export declare const ConfigSchema: z.ZodObject<{
             apiKeyEnv?: string | undefined;
             maxTokens?: number | undefined;
             fallbacks?: boolean | undefined;
+            concurrency?: number | undefined;
         } | undefined;
         escalation?: {
             lowConfidence?: number | undefined;

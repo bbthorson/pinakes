@@ -132,6 +132,7 @@ export async function sceneRun(input, briefs, options) {
         asOf: options.asOf ?? first.asOf,
         povCharacter: options.povCharacter,
         sceneSetup: options.sceneSetup ?? '',
+        ...(options.intent ? { intent: options.intent } : {}),
         winningMoves,
         writingGuidePath: options.writingGuidePath,
     });
@@ -180,6 +181,14 @@ export const SceneSpecSchema = z
     setup: z.string().optional(),
     /** Scene setup file, relative to the scene file. */
     setupFile: z.string().optional(),
+    /**
+     * Where the scene should land, for the narrator only: it goes into the
+     * handoff and never into a brief, the writer's request or the scorer.
+     * Give this or `intentFile`.
+     */
+    intent: z.string().optional(),
+    /** Intent file, relative to the scene file. */
+    intentFile: z.string().optional(),
     reroll: z.union([z.string(), z.number()]).optional(),
     scorer: z.enum(['clef', 'clef-flash', 'llm', 'mock']).optional(),
     floor: z.number().min(0).max(1).optional(),
@@ -189,6 +198,13 @@ export const SceneSpecSchema = z
         .array(z.object({
         name: z.string(),
         presence: z.enum(['in-room', 'remote']).default('in-room'),
+        /** This character's own writer model and effort, over the scene's. */
+        writer: z
+            .object({
+            model: z.string().optional(),
+            effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+        })
+            .optional(),
     }))
         .min(1),
     writer: z
@@ -201,6 +217,9 @@ export const SceneSpecSchema = z
     .superRefine((v, ctx) => {
     if (!v.setup && !v.setupFile) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Give `setup` or `setupFile`.' });
+    }
+    if (v.intent && v.intentFile) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Give `intent` or `intentFile`, not both.' });
     }
     if (v.setup && v.setupFile) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Give `setup` or `setupFile`, not both.' });
@@ -236,7 +255,10 @@ export function loadSceneSpec(scenePath) {
     const setup = spec.setupFile
         ? fs.readFileSync(path.resolve(path.dirname(scenePath), spec.setupFile), 'utf-8')
         : (spec.setup ?? '');
-    return { spec, setup, specHash: sha(raw + '\n---\n' + setup) };
+    const intent = spec.intentFile
+        ? fs.readFileSync(path.resolve(path.dirname(scenePath), spec.intentFile), 'utf-8')
+        : (spec.intent ?? '');
+    return { spec, setup, intent, specHash: sha(raw + '\n---\n' + setup + '\n---\n' + intent) };
 }
 function readJson(file) {
     if (!fs.existsSync(file))
@@ -281,7 +303,8 @@ export async function runScene(options) {
     catch (e) {
         return { ok: false, errors: [e.message], warnings, written };
     }
-    const { spec, setup, specHash } = loaded;
+    // `intent` is read here and used only by the compose stage below.
+    const { spec, setup, intent, specHash } = loaded;
     const u = open(options.universe);
     const stages = options.stages ?? [...SCENE_STAGES];
     const rules = collectConstraintRules(u.config);
@@ -343,6 +366,12 @@ export async function runScene(options) {
         if (errors.length)
             return finish(false);
     }
+    // `--model` > the character's own `writer` > the scene's `writer` >
+    // briefRouting > `probabilistic.writer`.
+    const writerSettingsFor = (c) => resolveWriterSettings(u.config, bundles.get(c.name), {
+        model: options.model ?? c.writer?.model ?? spec.writer?.model,
+        effort: (c.writer?.effort ?? spec.writer?.effort),
+    });
     const briefHash = (name) => sha(renderCharacterBriefPrompt(bundles.get(name)));
     if (stages.includes('brief')) {
         for (const c of spec.characters) {
@@ -363,19 +392,14 @@ export async function runScene(options) {
         }
         const estimate = await estimateMoves(client, spec.characters.map((c) => {
             const bundle = bundles.get(c.name);
-            return {
-                bundle,
-                settings: resolveWriterSettings(u.config, bundle, {
-                    model: options.model ?? spec.writer?.model,
-                    effort: spec.writer?.effort,
-                }),
-            };
+            return { bundle, settings: writerSettingsFor(c) };
         }));
         manifest.estimate = estimate;
         return finish(true, { estimate });
     }
     if (stages.includes('moves')) {
-        let client = options.writerClient;
+        // Decide, in cast order, who needs writing. Moves on disk are kept.
+        const toWrite = [];
         for (const c of spec.characters) {
             const entry = entries.get(c.name);
             const rel = `moves/${characterSlug(c.name)}.json`;
@@ -392,35 +416,39 @@ export async function runScene(options) {
                 }
                 continue;
             }
-            if (!client) {
-                try {
-                    client = createWriterClient(u.config.probabilistic.writer.apiKeyEnv);
-                }
-                catch (e) {
-                    errors.push(e.message);
-                    return finish(false);
-                }
+            toWrite.push({ c, rel, current });
+        }
+        if (toWrite.length) {
+            let client;
+            try {
+                client = options.writerClient ?? createWriterClient(u.config.probabilistic.writer.apiKeyEnv);
             }
-            const bundle = bundles.get(c.name);
-            const settings = resolveWriterSettings(u.config, bundle, {
-                model: options.model ?? spec.writer?.model,
-                effort: spec.writer?.effort,
+            catch (e) {
+                errors.push(e.message);
+                return finish(false);
+            }
+            // One request per character, each carrying only that character's
+            // brief, run side by side. Results are applied in cast order, so the
+            // files and messages don't depend on which request finished first.
+            const results = await mapLimit(toWrite, u.config.probabilistic.writer.concurrency, ({ c }) => writeCharacterMoves(client, bundles.get(c.name), writerSettingsFor(c), rules));
+            toWrite.forEach(({ c, rel, current }, i) => {
+                const res = results[i];
+                const entry = entries.get(c.name);
+                if (res.usage)
+                    entry.usage = res.usage;
+                if (res.model)
+                    entry.model = res.model;
+                if (!res.ok || !res.brief) {
+                    errors.push(res.error ?? `${c.name}: the writer failed.`);
+                    return;
+                }
+                const masked = ['A', 'B', 'C'].filter((id) => res.mask?.[id].masked);
+                if (masked.length)
+                    warnings.push(`${c.name}: move${masked.length > 1 ? 's' : ''} ${masked.join(', ')} masked by held-secret rules.`);
+                writeFile(dir, rel, JSON.stringify(res.brief, null, 2) + '\n', written);
+                entry.movesFromBriefHash = current;
+                entry.movesSource = 'writer';
             });
-            const res = await writeCharacterMoves(client, bundle, settings, rules);
-            if (res.usage)
-                entry.usage = res.usage;
-            if (res.model)
-                entry.model = res.model;
-            if (!res.ok || !res.brief) {
-                errors.push(res.error ?? `${c.name}: the writer failed.`);
-                continue;
-            }
-            const masked = ['A', 'B', 'C'].filter((id) => res.mask?.[id].masked);
-            if (masked.length)
-                warnings.push(`${c.name}: move${masked.length > 1 ? 's' : ''} ${masked.join(', ')} masked by held-secret rules.`);
-            writeFile(dir, rel, JSON.stringify(res.brief, null, 2) + '\n', written);
-            entry.movesFromBriefHash = current;
-            entry.movesSource = 'writer';
         }
         if (errors.length)
             return finish(false);
@@ -494,6 +522,7 @@ export async function runScene(options) {
             asOf: spec.asOf,
             povCharacter: spec.pov,
             sceneSetup: setup,
+            ...(intent.trim() ? { intent } : {}),
             winningMoves,
             writingGuidePath: spec.writingGuide,
         });
@@ -512,4 +541,17 @@ export async function runScene(options) {
 function bookOf(spec, dir) {
     const first = readJson(path.join(dir, `moves/${characterSlug(spec.characters[0].name)}.json`));
     return first?.book;
+}
+/** Runs `fn` over `items` with at most `limit` in flight; results keep input order. */
+export async function mapLimit(items, limit, fn) {
+    const out = new Array(items.length);
+    let next = 0;
+    const worker = async () => {
+        while (next < items.length) {
+            const i = next++;
+            out[i] = await fn(items[i], i);
+        }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+    return out;
 }
