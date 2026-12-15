@@ -13,7 +13,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { CharacterBriefSchema, ReasoningEffortSchema, } from './schemas.js';
-import { evaluateDeterministicMask, renderCharacterBriefPrompt, } from './brief.js';
+import { evaluateDeterministicMask, renderWriterBriefPrompt, } from './brief.js';
 /**
  * Anthropic list prices, standard tier, checked on `PRICES_CHECKED`. The
  * Batch API halves them. An estimate for a model not listed here reports
@@ -107,7 +107,7 @@ function requestBody(prompt, settings) {
  * no plan, no other character.
  */
 export async function writeCharacterMoves(client, bundle, settings, rules) {
-    const prompt = renderCharacterBriefPrompt(bundle);
+    const prompt = renderWriterBriefPrompt(bundle);
     const name = bundle.character.displayName;
     let response;
     try {
@@ -183,7 +183,7 @@ export async function writeCharacterMoves(client, bundle, settings, rules) {
 export async function estimateMoves(client, items) {
     const lines = [];
     for (const { bundle, settings } of items) {
-        const body = requestBody(renderCharacterBriefPrompt(bundle), settings);
+        const body = requestBody(renderWriterBriefPrompt(bundle), settings);
         const counted = await client.beta.messages.countTokens({
             model: body.model,
             messages: body.messages,

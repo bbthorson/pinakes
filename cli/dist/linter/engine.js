@@ -128,6 +128,7 @@ export class LinterEngine {
                 affect,
                 custody,
                 beatPurpose: data.beat_purpose || null,
+                onPageSummary: data.on_page_summary || data.scene_summary || null,
                 body,
             });
         }

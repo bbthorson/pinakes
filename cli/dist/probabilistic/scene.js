@@ -13,9 +13,9 @@ import { getBookKeyFromDir } from '../compiler/first-appearances.js';
 import { buildContext, renderMarkdown } from '../context/bundle.js';
 import { openInput as open } from '../universe.js';
 import { CharacterBriefSchema, } from './schemas.js';
-import { buildSceneBriefBundles, collectConstraintRules, evaluateDeterministicMask, renderCharacterBriefPrompt, } from './brief.js';
+import { buildSceneBriefBundles, collectConstraintRules, evaluateDeterministicMask, renderWriterBriefPrompt, } from './brief.js';
 import { MOVE_IDS, sampleCharacterMove } from './sampler.js';
-import { composeNarratorBundle, renderNarratorBundleMarkdown, } from './compose.js';
+import { composeNarratorBundle, renderNarratorBundleMarkdown, stripToObservableSurface, } from './compose.js';
 import { createDecisionScorer, scoreBriefWithScorer } from './scorer.js';
 import { createWriterClient, estimateMoves, resolveWriterSettings, writeCharacterMoves, } from './writer.js';
 /** Assembles Scene-Mode 3-Move Character Brief prompt bundles with the information firewall enforced. */
@@ -147,9 +147,11 @@ export async function sceneRun(input, briefs, options) {
 export function composeNarrator(input, options) {
     const u = open(input);
     const writingGuidePath = options.writingGuidePath ?? u.config.probabilistic.review.paths.writingGuide;
+    const writingGuideMode = options.writingGuideMode ?? u.config.probabilistic.review.writingGuideMode;
     return composeNarratorBundle({
         ...options,
         writingGuidePath,
+        writingGuideMode,
         projectRoot: u.root,
         ufs: u.engine.ufs,
     });
@@ -195,6 +197,7 @@ export const SceneSpecSchema = z
     floor: z.number().min(0).max(1).optional(),
     temperature: z.number().positive().optional(),
     writingGuide: z.string().optional(),
+    writingGuideMode: z.enum(['embed', 'path']).optional(),
     characters: z
         .array(z.object({
         name: z.string(),
@@ -206,6 +209,12 @@ export const SceneSpecSchema = z
          * the handoff (their moves carry whatever they say of it).
          */
         knows: z.string().optional(),
+        /**
+         * Optional list of other characters in this scene whose winning
+         * observable move (`say`, plus `physicalTell` if in-room) this
+         * character hears/sees before acting. Runs in topological waves.
+         */
+        after: z.array(z.string()).optional(),
         /** This character's own writer model and effort, over the scene's. */
         writer: z
             .object({
@@ -239,12 +248,46 @@ export const SceneSpecSchema = z
     if (!names.includes(v.pov.trim().toLowerCase())) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: `POV character '${v.pov}' is not in \`characters\`.` });
     }
+    // Validate `after` dependencies: known cast members, no self-reference, acyclic.
+    const deps = new Map();
+    for (const c of v.characters) {
+        const me = c.name.trim().toLowerCase();
+        const list = (c.after ?? []).map((a) => a.trim().toLowerCase());
+        for (const target of list) {
+            if (target === me) {
+                ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${c.name} cannot list itself in \`after\`.` });
+            }
+            else if (!names.includes(target)) {
+                ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${c.name} lists unknown character '${target}' in \`after\`.` });
+            }
+        }
+        deps.set(me, list);
+    }
+    const state = new Map();
+    const hasCycle = (node) => {
+        if (state.get(node) === 'visiting')
+            return true;
+        if (state.get(node) === 'done')
+            return false;
+        state.set(node, 'visiting');
+        for (const d of deps.get(node) ?? []) {
+            if (names.includes(d) && hasCycle(d))
+                return true;
+        }
+        state.set(node, 'done');
+        return false;
+    };
+    if (names.some((n) => hasCycle(n))) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Cyclic `after` dependency among characters.' });
+    }
 });
 export const SCENE_STAGES = ['brief', 'moves', 'sample', 'compose'];
 /** Heads a character's `knows`, in their brief and their scorer's setup. */
 export const KNOWS_HEADING = 'Only you know this going in; nobody else in the scene does until you say it:';
 /** Added to a remote character's setup, so their moves aim at what they'd send. */
 export const REMOTE_SETUP_NOTE = 'You are not in the room. You take part only through what you send (messages, a call) and when you send it; nobody there can see you.';
+/** Heads the observable moves of earlier characters when a cast entry uses `after:`. */
+export const AFTER_HEADING = 'Already happened in this scene (only what you could observe):';
 const sha = (text) => crypto.createHash('sha256').update(text, 'utf-8').digest('hex');
 /** File-name slug for a character. */
 export function characterSlug(name) {
@@ -268,7 +311,12 @@ export function loadSceneSpec(scenePath) {
     const intent = spec.intentFile
         ? fs.readFileSync(path.resolve(path.dirname(scenePath), spec.intentFile), 'utf-8')
         : (spec.intent ?? '');
-    return { spec, setup, intent, specHash: sha(raw + '\n---\n' + setup + '\n---\n' + intent) };
+    // `specHash` excludes narrator-only `intent` / `intentFile` so refining
+    // intent after `sample` does not invalidate earlier stages in the manifest.
+    const { intent: _i, intentFile: _if, ...characterFacingSpec } = spec;
+    const specHash = sha(JSON.stringify(characterFacingSpec) + '\n---\n' + setup);
+    const intentHash = sha(intent);
+    return { spec, setup, intent, specHash, intentHash };
 }
 function readJson(file) {
     if (!fs.existsSync(file))
@@ -284,19 +332,43 @@ function writeFile(dir, rel, content, written) {
 function knowsBlock(knows) {
     return knows?.trim() ? `${KNOWS_HEADING}\n${knows.trim()}` : '';
 }
+function afterBlock(observed) {
+    if (!observed.length)
+        return '';
+    const lines = observed.map((o) => o.presence === 'remote' || !o.physicalTell.trim()
+        ? `- ${o.character} (remote): "${o.say}"`
+        : `- ${o.character}: "${o.say}" (Physical tell: ${o.physicalTell})`);
+    return `${AFTER_HEADING}\n${lines.join('\n')}`;
+}
+/** Partitions characters into topological waves respecting `after:` dependencies. */
+function computeWaves(characters) {
+    const waves = [];
+    const placed = new Set();
+    let remaining = [...characters];
+    while (remaining.length) {
+        const wave = remaining.filter((c) => (c.after ?? []).every((dep) => placed.has(dep.trim().toLowerCase())));
+        if (!wave.length)
+            break;
+        waves.push(wave);
+        for (const c of wave)
+            placed.add(c.name.trim().toLowerCase());
+        remaining = remaining.filter((c) => !placed.has(c.name.trim().toLowerCase()));
+    }
+    return waves;
+}
 /** The setup one character's brief gets: the shared setup, then what's theirs. */
-function setupFor(setup, presence, knows) {
-    const own = [presence === 'remote' ? REMOTE_SETUP_NOTE : '', knowsBlock(knows)].filter(Boolean);
+function setupFor(setup, presence, knows, afterText) {
+    const own = [presence === 'remote' ? REMOTE_SETUP_NOTE : '', afterText ?? '', knowsBlock(knows)].filter(Boolean);
     return own.length ? `${setup.trim()}\n\n${own.join('\n\n')}\n` : setup;
 }
 /**
- * The setup one character's scorer gets. Unchanged without `knows`, so draws
- * for scenes without it reproduce; with it, the scorer knows the character
- * may say it and doesn't read it as knowledge they lack.
+ * The setup one character's scorer gets. Unchanged without `knows` or `after`,
+ * so draws for scenes without them reproduce; with them, the scorer sees what
+ * the character knows and has observed so far.
  */
-function scorerSetupFor(setup, knows) {
-    const block = knowsBlock(knows);
-    return block ? `${setup.trim()}\n\n${block}\n` : setup;
+function scorerSetupFor(setup, knows, afterText) {
+    const own = [afterText ?? '', knowsBlock(knows)].filter(Boolean);
+    return own.length ? `${setup.trim()}\n\n${own.join('\n\n')}\n` : setup;
 }
 /**
  * Runs a scene file's stages. Each stage reads what the stage before it
@@ -328,7 +400,7 @@ export async function runScene(options) {
         return { ok: false, errors: [e.message], warnings, written };
     }
     // `intent` is read here and used only by the compose stage below.
-    const { spec, setup, intent, specHash } = loaded;
+    const { spec, setup, intent, specHash, intentHash } = loaded;
     const u = open(options.universe);
     const stages = options.stages ?? [...SCENE_STAGES];
     const rules = collectConstraintRules(u.config);
@@ -341,7 +413,9 @@ export async function runScene(options) {
     const manifest = {
         scene: spec.id,
         specHash,
-        // Stages already run on this same scene file stay recorded.
+        intentHash,
+        // Stages already run on this same character-facing spec stay recorded,
+        // even if narrator-only `intent` changed before re-running `compose`.
         stagesRun: previous?.specHash === specHash ? [...previous.stagesRun] : [],
         characters: [],
         updatedAt: now().toISOString(),
@@ -367,18 +441,63 @@ export async function runScene(options) {
         writeFile(dir, 'manifest.json', JSON.stringify(manifest, null, 2) + '\n', written);
         return { ok, errors, warnings, written, manifest, ...extra };
     };
-    // Briefs are rebuilt in memory whenever a later stage needs their hash.
+    const charByNorm = new Map(spec.characters.map((c) => [c.name.trim().toLowerCase(), c]));
+    const waves = computeWaves(spec.characters);
     const needBundles = stages.includes('brief') || stages.includes('moves') || options.estimate;
     const bundles = new Map();
-    if (needBundles) {
+    const afterTexts = new Map();
+    // Builds the observable-only `after` block for a character from already-sampled
+    // dependency rolls. Strictly uses `stripToObservableSurface` so interiority,
+    // `knows`, and `intent` never cross the firewall.
+    const resolveAfterText = (c, allowMissing) => {
+        if (!c.after?.length)
+            return '';
+        const observed = [];
+        for (const depName of c.after) {
+            const depChar = charByNorm.get(depName.trim().toLowerCase());
+            if (!depChar)
+                continue;
+            const rel = `rolls/${characterSlug(depChar.name)}.json`;
+            const log = readJson(path.join(dir, rel));
+            if (!log) {
+                if (!allowMissing) {
+                    errors.push(`${c.name}: depends on '${depChar.name}' via \`after\`, but ${rel} is missing. Run earlier waves through sample first.`);
+                }
+                continue;
+            }
+            if (log.scene !== spec.id) {
+                if (!allowMissing) {
+                    errors.push(`${c.name}: ${rel} was not drawn for scene '${spec.id}'. Run the sample stage again.`);
+                }
+                continue;
+            }
+            observed.push(stripToObservableSurface({
+                character: depChar.name,
+                move: log.chosenMove,
+                presence: depChar.presence,
+            }));
+        }
+        if (errors.length && !allowMissing)
+            return undefined;
+        return afterBlock(observed);
+    };
+    const writerSettingsFor = (c) => resolveWriterSettings(u.config, bundles.get(c.name), {
+        model: options.model ?? c.writer?.model ?? spec.writer?.model,
+        effort: (c.writer?.effort ?? spec.writer?.effort),
+    });
+    const renderPrompt = (name) => renderWriterBriefPrompt(bundles.get(name));
+    const briefHash = (name) => sha(renderPrompt(name));
+    // `--estimate`: build all briefs (tolerate unsampled `after` rolls) and price.
+    if (options.estimate) {
         for (const c of spec.characters) {
+            const afterText = resolveAfterText(c, true) ?? '';
             const res = briefBundles(u, {
                 story: spec.story,
                 ...(spec.book ? { book: spec.book } : {}),
                 chapter: spec.chapter,
                 asOf: spec.asOf,
                 characters: [c.name],
-                sceneSetup: setupFor(setup, c.presence, c.knows),
+                sceneSetup: setupFor(setup, c.presence, c.knows, afterText),
                 ...(spec.beatType ? { beatType: spec.beatType } : {}),
             });
             if (res.errors.length || res.bundles.length !== 1) {
@@ -389,23 +508,6 @@ export async function runScene(options) {
         }
         if (errors.length)
             return finish(false);
-    }
-    // `--model` > the character's own `writer` > the scene's `writer` >
-    // briefRouting > `probabilistic.writer`.
-    const writerSettingsFor = (c) => resolveWriterSettings(u.config, bundles.get(c.name), {
-        model: options.model ?? c.writer?.model ?? spec.writer?.model,
-        effort: (c.writer?.effort ?? spec.writer?.effort),
-    });
-    const briefHash = (name) => sha(renderCharacterBriefPrompt(bundles.get(name)));
-    if (stages.includes('brief')) {
-        for (const c of spec.characters) {
-            const prompt = renderCharacterBriefPrompt(bundles.get(c.name));
-            writeFile(dir, `briefs/${characterSlug(c.name)}.md`, prompt, written);
-            entries.get(c.name).briefHash = sha(prompt);
-        }
-        ran('brief');
-    }
-    if (options.estimate) {
         let client;
         try {
             client = options.writerClient ?? createWriterClient(u.config.probabilistic.writer.apiKeyEnv);
@@ -421,109 +523,164 @@ export async function runScene(options) {
         manifest.estimate = estimate;
         return finish(true, { estimate });
     }
-    if (stages.includes('moves')) {
-        // Decide, in cast order, who needs writing. Moves on disk are kept.
-        const toWrite = [];
-        for (const c of spec.characters) {
-            const entry = entries.get(c.name);
-            const rel = `moves/${characterSlug(c.name)}.json`;
-            const current = briefHash(c.name);
-            entry.briefHash = current;
-            if (fs.existsSync(path.join(dir, rel))) {
-                if (entry.movesFromBriefHash && entry.movesFromBriefHash !== current) {
-                    errors.push(`${c.name}: ${rel} was written from an older brief. Delete it to write the moves again, or check it against briefs/${characterSlug(c.name)}.md and delete its movesFromBriefHash in manifest.json.`);
+    let writerClient;
+    const getWriterClient = () => {
+        if (writerClient)
+            return writerClient;
+        try {
+            writerClient = options.writerClient ?? createWriterClient(u.config.probabilistic.writer.apiKeyEnv);
+            return writerClient;
+        }
+        catch (e) {
+            errors.push(e.message);
+            return undefined;
+        }
+    };
+    const scorer = stages.includes('sample')
+        ? (options.scorer ?? (spec.scorer ? createDecisionScorer(u.config, { provider: spec.scorer }) : undefined))
+        : undefined;
+    // Process `brief`, `moves`, and `sample` wave by wave so reactive characters
+    // (`after:`) see the winning observable moves of earlier waves.
+    if (stages.includes('brief') || stages.includes('moves') || stages.includes('sample')) {
+        for (const wave of waves) {
+            for (const c of wave) {
+                const afterText = resolveAfterText(c, false);
+                if (afterText === undefined)
                     continue;
-                }
-                if (!entry.movesFromBriefHash) {
-                    entry.movesFromBriefHash = current;
-                    entry.movesSource = 'hand';
-                }
-                continue;
+                afterTexts.set(c.name, afterText);
             }
-            toWrite.push({ c, rel, current });
-        }
-        if (toWrite.length) {
-            let client;
-            try {
-                client = options.writerClient ?? createWriterClient(u.config.probabilistic.writer.apiKeyEnv);
-            }
-            catch (e) {
-                errors.push(e.message);
+            if (errors.length)
                 return finish(false);
-            }
-            // One request per character, each carrying only that character's
-            // brief, run side by side. Results are applied in cast order, so the
-            // files and messages don't depend on which request finished first.
-            const results = await mapLimit(toWrite, u.config.probabilistic.writer.concurrency, ({ c }) => writeCharacterMoves(client, bundles.get(c.name), writerSettingsFor(c), rules));
-            toWrite.forEach(({ c, rel, current }, i) => {
-                const res = results[i];
-                const entry = entries.get(c.name);
-                if (res.usage)
-                    entry.usage = res.usage;
-                if (res.model)
-                    entry.model = res.model;
-                if (!res.ok || !res.brief) {
-                    errors.push(res.error ?? `${c.name}: the writer failed.`);
-                    return;
+            if (needBundles) {
+                for (const c of wave) {
+                    const res = briefBundles(u, {
+                        story: spec.story,
+                        ...(spec.book ? { book: spec.book } : {}),
+                        chapter: spec.chapter,
+                        asOf: spec.asOf,
+                        characters: [c.name],
+                        sceneSetup: setupFor(setup, c.presence, c.knows, afterTexts.get(c.name)),
+                        ...(spec.beatType ? { beatType: spec.beatType } : {}),
+                    });
+                    if (res.errors.length || res.bundles.length !== 1) {
+                        errors.push(...(res.errors.length ? res.errors : [`${c.name}: no brief bundle was built.`]));
+                        continue;
+                    }
+                    bundles.set(c.name, res.bundles[0]);
                 }
-                const masked = ['A', 'B', 'C'].filter((id) => res.mask?.[id].masked);
-                if (masked.length)
-                    warnings.push(`${c.name}: move${masked.length > 1 ? 's' : ''} ${masked.join(', ')} masked by held-secret rules.`);
-                writeFile(dir, rel, JSON.stringify(res.brief, null, 2) + '\n', written);
-                entry.movesFromBriefHash = current;
-                entry.movesSource = 'writer';
-            });
-        }
-        if (errors.length)
-            return finish(false);
-        ran('moves');
-    }
-    if (stages.includes('sample')) {
-        const briefs = [];
-        for (const c of spec.characters) {
-            const rel = `moves/${characterSlug(c.name)}.json`;
-            const raw = readJson(path.join(dir, rel));
-            if (raw === undefined) {
-                errors.push(`${c.name}: ${rel} is missing. Run the moves stage first.`);
-                continue;
+                if (errors.length)
+                    return finish(false);
             }
-            const parsed = CharacterBriefSchema.safeParse(raw);
-            if (!parsed.success) {
-                errors.push(`${c.name}: ${rel} is not a valid brief.`);
-                continue;
+            if (stages.includes('brief')) {
+                for (const c of wave) {
+                    const prompt = renderPrompt(c.name);
+                    writeFile(dir, `briefs/${characterSlug(c.name)}.md`, prompt, written);
+                    entries.get(c.name).briefHash = sha(prompt);
+                }
             }
-            briefs.push(parsed.data);
+            if (stages.includes('moves')) {
+                // Decide, in cast order, who needs writing. Moves on disk are kept.
+                const toWrite = [];
+                for (const c of wave) {
+                    const entry = entries.get(c.name);
+                    const rel = `moves/${characterSlug(c.name)}.json`;
+                    const current = briefHash(c.name);
+                    entry.briefHash = current;
+                    if (fs.existsSync(path.join(dir, rel))) {
+                        if (entry.movesFromBriefHash && entry.movesFromBriefHash !== current) {
+                            errors.push(`${c.name}: ${rel} was written from an older brief. Delete it to write the moves again, or check it against briefs/${characterSlug(c.name)}.md and delete its movesFromBriefHash in manifest.json.`);
+                            continue;
+                        }
+                        if (!entry.movesFromBriefHash) {
+                            entry.movesFromBriefHash = current;
+                            entry.movesSource = 'hand';
+                        }
+                        continue;
+                    }
+                    toWrite.push({ c, rel, current });
+                }
+                if (toWrite.length) {
+                    const client = getWriterClient();
+                    if (!client)
+                        return finish(false);
+                    // One request per character, each carrying only that character's
+                    // brief, run side by side. Results are applied in cast order, so the
+                    // files and messages don't depend on which request finished first.
+                    const results = await mapLimit(toWrite, u.config.probabilistic.writer.concurrency, ({ c }) => writeCharacterMoves(client, bundles.get(c.name), writerSettingsFor(c), rules));
+                    toWrite.forEach(({ c, rel, current }, i) => {
+                        const res = results[i];
+                        const entry = entries.get(c.name);
+                        if (res.usage)
+                            entry.usage = res.usage;
+                        if (res.model)
+                            entry.model = res.model;
+                        if (!res.ok || !res.brief) {
+                            errors.push(res.error ?? `${c.name}: the writer failed.`);
+                            return;
+                        }
+                        const masked = ['A', 'B', 'C'].filter((id) => res.mask?.[id].masked);
+                        if (masked.length)
+                            warnings.push(`${c.name}: move${masked.length > 1 ? 's' : ''} ${masked.join(', ')} masked by held-secret rules.`);
+                        writeFile(dir, rel, JSON.stringify(res.brief, null, 2) + '\n', written);
+                        entry.movesFromBriefHash = current;
+                        entry.movesSource = 'writer';
+                    });
+                }
+                if (errors.length)
+                    return finish(false);
+            }
+            if (stages.includes('sample')) {
+                const briefs = [];
+                for (const c of wave) {
+                    const rel = `moves/${characterSlug(c.name)}.json`;
+                    const raw = readJson(path.join(dir, rel));
+                    if (raw === undefined) {
+                        errors.push(`${c.name}: ${rel} is missing. Run the moves stage first.`);
+                        continue;
+                    }
+                    const parsed = CharacterBriefSchema.safeParse(raw);
+                    if (!parsed.success) {
+                        errors.push(`${c.name}: ${rel} is not a valid brief.`);
+                        continue;
+                    }
+                    briefs.push(parsed.data);
+                }
+                if (errors.length)
+                    return finish(false);
+                // One character at a time, so each scorer sees only that character's
+                // `knows` and observed `after` moves on top of the shared setup.
+                const outcomes = [];
+                for (const [i, c] of wave.entries()) {
+                    const sampled = await sampleBriefs(u, [briefs[i]], {
+                        scorer,
+                        sceneSetup: scorerSetupFor(setup, c.knows, afterTexts.get(c.name)),
+                        story: spec.story,
+                        floor: spec.floor,
+                        temperature: spec.temperature,
+                        beatType: spec.beatType,
+                        scene: spec.id,
+                        reroll: spec.reroll,
+                    });
+                    if (sampled.errors.length)
+                        errors.push(...sampled.errors);
+                    else
+                        outcomes.push(sampled.outcomes[0].outcome);
+                }
+                if (errors.length)
+                    return finish(false);
+                outcomes.forEach((outcome, i) => {
+                    const c = wave[i];
+                    writeFile(dir, `rolls/${characterSlug(c.name)}.json`, JSON.stringify(outcome.log, null, 2) + '\n', written);
+                    entries.get(c.name).chosenMoveId = outcome.log.chosenMoveId;
+                });
+            }
         }
-        if (errors.length)
-            return finish(false);
-        const scorer = options.scorer ?? (spec.scorer ? createDecisionScorer(u.config, { provider: spec.scorer }) : undefined);
-        // One character at a time, so each scorer sees only that character's
-        // `knows` on top of the shared setup.
-        const outcomes = [];
-        for (const [i, c] of spec.characters.entries()) {
-            const sampled = await sampleBriefs(u, [briefs[i]], {
-                scorer,
-                sceneSetup: scorerSetupFor(setup, c.knows),
-                story: spec.story,
-                floor: spec.floor,
-                temperature: spec.temperature,
-                beatType: spec.beatType,
-                scene: spec.id,
-                reroll: spec.reroll,
-            });
-            if (sampled.errors.length)
-                errors.push(...sampled.errors);
-            else
-                outcomes.push(sampled.outcomes[0].outcome);
-        }
-        if (errors.length)
-            return finish(false);
-        outcomes.forEach((outcome, i) => {
-            const c = spec.characters[i];
-            writeFile(dir, `rolls/${characterSlug(c.name)}.json`, JSON.stringify(outcome.log, null, 2) + '\n', written);
-            entries.get(c.name).chosenMoveId = outcome.log.chosenMoveId;
-        });
-        ran('sample');
+        if (stages.includes('brief'))
+            ran('brief');
+        if (stages.includes('moves'))
+            ran('moves');
+        if (stages.includes('sample'))
+            ran('sample');
     }
     let handoff;
     if (stages.includes('compose')) {
@@ -556,11 +713,13 @@ export async function runScene(options) {
             ...(intent.trim() ? { intent } : {}),
             winningMoves,
             writingGuidePath: spec.writingGuide,
+            writingGuideMode: spec.writingGuideMode,
         });
         if (!composed.bundle) {
             errors.push(...composed.errors);
             return finish(false);
         }
+        warnings.push(...composed.warnings);
         handoff = composed.bundle;
         writeFile(dir, 'handoff.md', renderNarratorBundleMarkdown(handoff), written);
         writeFile(dir, 'handoff.json', JSON.stringify(handoff, null, 2) + '\n', written);

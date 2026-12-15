@@ -56,8 +56,16 @@ export declare function resolveBriefRoute(config: Config, input: {
     scope: 'main' | 'guest';
 }): BriefRouteDecision;
 export declare const THREE_MOVE_BRIEF_CONTRACT: string;
+/**
+ * Contract for the blind move writer (`pinakes moves` / `pinakes scene`),
+ * matching `MOVES_OUTPUT_SCHEMA`: only the `moves` array, since character,
+ * date, book and chapter come from the bundle and cannot be invented.
+ */
+export declare const MOVES_ONLY_BRIEF_CONTRACT: string;
 export declare function buildSceneBriefBundles(root: string, config: Config, registry: Registry, engine: LinterEngine, records: any[], req: SceneBriefRequest): BuildSceneBriefsResult;
 export declare function renderCharacterBriefPrompt(bundle: CharacterBriefPromptBundle): string;
+/** Renders the prompt sent to the blind move writer (`MOVES_ONLY_BRIEF_CONTRACT`). */
+export declare function renderWriterBriefPrompt(bundle: CharacterBriefPromptBundle): string;
 /**
  * Whether a `doNotReveal` / `heldSecret` rule is still active (held) at
  * `(book, chapter, asOf)`. Fails closed: if `holdUntil` is omitted, the rule

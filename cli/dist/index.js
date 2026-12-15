@@ -22,7 +22,7 @@ export { BUILTIN_BASINS, CORE_AFFECT_LABELS, buildAffectVocabulary, classifyAttr
 import { codexRelativeTimeDiagnostics } from './linter/codex-time.js';
 import { openUniverse, openMemoryUniverse, openInput as open } from './universe.js';
 export { openUniverse, openMemoryUniverse };
-export { briefBundles, sampleBrief, sampleBriefs, sceneRun, composeNarrator, SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, KNOWS_HEADING, runScene, mapLimit, loadSceneSpec, characterSlug, } from './probabilistic/scene.js';
+export { briefBundles, sampleBrief, sampleBriefs, sceneRun, composeNarrator, SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, KNOWS_HEADING, AFTER_HEADING, runScene, mapLimit, loadSceneSpec, characterSlug, } from './probabilistic/scene.js';
 export { MODEL_PRICES, PRICES_CHECKED, ESTIMATED_OUTPUT_TOKENS, MOVES_OUTPUT_SCHEMA, createWriterClient, estimateMoves, priceFor, renderEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, } from './probabilistic/writer.js';
 /** Runs every continuity check `pinakes lint` runs. Never writes or deletes anything. */
 export function lint(input) {
@@ -113,9 +113,9 @@ export function affectStateAt(input, character, asOf) {
 // ------------------------------------------------------------------ probabilistic & review layer
 import { buildFirstAppearanceLedgerFromEngine, filterLedgerBeforeChapter, getBookKeyFromDir, renderFirstAppearancesMarkdown, } from './compiler/first-appearances.js';
 import { CharacterBriefSchema, CharacterMoveSchema, MoveIdSchema, ReasoningEffortSchema, } from './probabilistic/schemas.js';
-import { THREE_MOVE_BRIEF_CONTRACT, collectConstraintRules, evaluateDeterministicMask, isConstraintActive, renderCharacterBriefPrompt, resolveBriefRoute, } from './probabilistic/brief.js';
+import { THREE_MOVE_BRIEF_CONTRACT, MOVES_ONLY_BRIEF_CONTRACT, collectConstraintRules, evaluateDeterministicMask, isConstraintActive, renderCharacterBriefPrompt, renderWriterBriefPrompt, resolveBriefRoute, } from './probabilistic/brief.js';
 import { MOVE_IDS, computeSeed, sampleCharacterMove, } from './probabilistic/sampler.js';
-import { DEFAULT_NARRATOR_GUIDANCE, REMOTE_PRESENCE_GUIDANCE, composeNarratorBundle, renderNarratorBundleMarkdown, stripToObservableSurface, } from './probabilistic/compose.js';
+import { DEFAULT_NARRATOR_GUIDANCE, REMOTE_PRESENCE_GUIDANCE, composeNarratorBundle, detectOverlappingPhysicalTells, renderNarratorBundleMarkdown, stripToObservableSurface, } from './probabilistic/compose.js';
 import { CloudflareClefScorer, GenericLlmScorer, MockDecisionScorer, buildClefRequest, clefModelSelector, clefWireIds, createDecisionScorer, parseClefResponse, scoreBriefWithScorer, } from './probabilistic/scorer.js';
 import { CalibrationExampleSchema, loadCalibrationJsonl, parseCalibrationJsonl, renderCalibrationMarkdown, runCalibration, } from './probabilistic/calibrate.js';
 import { TEMPORAL_LENSES, buildReviewSlices, numberLines, renderReviewSliceMarkdown, } from './review/slices.js';
@@ -127,11 +127,11 @@ export {
 // First-appearance ledger
 filterLedgerBeforeChapter, renderFirstAppearancesMarkdown, 
 // Probabilistic schemas & Scene-Mode brief
-MoveIdSchema, CharacterMoveSchema, CharacterBriefSchema, ReasoningEffortSchema, THREE_MOVE_BRIEF_CONTRACT, collectConstraintRules, evaluateDeterministicMask, isConstraintActive, renderCharacterBriefPrompt, resolveBriefRoute, 
+MoveIdSchema, CharacterMoveSchema, CharacterBriefSchema, ReasoningEffortSchema, THREE_MOVE_BRIEF_CONTRACT, MOVES_ONLY_BRIEF_CONTRACT, collectConstraintRules, evaluateDeterministicMask, isConstraintActive, renderCharacterBriefPrompt, renderWriterBriefPrompt, resolveBriefRoute, 
 // Seeded sampler
 MOVE_IDS, computeSeed, sampleCharacterMove, 
 // POV-locked narrator handoff
-DEFAULT_NARRATOR_GUIDANCE, REMOTE_PRESENCE_GUIDANCE, composeNarratorBundle, stripToObservableSurface, renderNarratorBundleMarkdown, 
+DEFAULT_NARRATOR_GUIDANCE, REMOTE_PRESENCE_GUIDANCE, composeNarratorBundle, detectOverlappingPhysicalTells, stripToObservableSurface, renderNarratorBundleMarkdown, 
 // Decision scorers
 CloudflareClefScorer, MockDecisionScorer, GenericLlmScorer, createDecisionScorer, parseClefResponse, buildClefRequest, clefModelSelector, clefWireIds, scoreBriefWithScorer, 
 // Calibration

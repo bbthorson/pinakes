@@ -110,6 +110,11 @@ function scene(ns) {
                             description: 'One-line summary of what the scene accomplishes.',
                             maxLength: 3000,
                         },
+                        onPageSummary: {
+                            type: 'string',
+                            description: 'Observable-only summary of what happened on the page, safe for participant context bundles.',
+                            maxLength: 3000,
+                        },
                         createdAt: {
                             type: 'string',
                             description: 'Story time as an RFC3339 datetime (midnight UTC on `storyDate`). Fictional records are ordered by story time, not authoring time.',

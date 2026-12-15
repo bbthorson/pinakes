@@ -289,6 +289,7 @@ export function compileProject(projectRoot, config, registry, engine, options = 
                 participants: present(resolvePeople(ch.charactersPresent)),
                 referenced: present(resolvePeople(ch.charactersReferenced)),
                 primaryEvent: ch.beatPurpose || undefined,
+                onPageSummary: ch.onPageSummary || undefined,
                 createdAt,
                 sourceFile: ch.relativeFilePath,
             }));

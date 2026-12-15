@@ -41,6 +41,7 @@ export interface ChapterData {
     affect: Record<string, unknown>;
     custody: CustodyEntry[];
     beatPurpose: string | null;
+    onPageSummary?: string | null;
     /**
      * The chapter's prose, everything after the closing frontmatter fence. The
      * linter reads frontmatter, not prose, by design; `prose-check` is the one

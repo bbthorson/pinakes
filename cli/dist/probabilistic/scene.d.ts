@@ -67,6 +67,7 @@ export declare function sceneRun(input: UniverseInput, briefs: CharacterBrief[],
 export declare function composeNarrator(input: UniverseInput, options: Omit<ComposeNarratorOptions, 'projectRoot' | 'ufs'>): {
     bundle?: NarratorHandoffBundle;
     errors: string[];
+    warnings: string[];
 };
 /**
  * A scene file: everything one scene's brief, moves, sample and compose
@@ -99,6 +100,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     floor: z.ZodOptional<z.ZodNumber>;
     temperature: z.ZodOptional<z.ZodNumber>;
     writingGuide: z.ZodOptional<z.ZodString>;
+    writingGuideMode: z.ZodOptional<z.ZodEnum<["embed", "path"]>>;
     characters: z.ZodArray<z.ZodObject<{
         name: z.ZodString;
         presence: z.ZodDefault<z.ZodEnum<["in-room", "remote"]>>;
@@ -109,6 +111,12 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
          * the handoff (their moves carry whatever they say of it).
          */
         knows: z.ZodOptional<z.ZodString>;
+        /**
+         * Optional list of other characters in this scene whose winning
+         * observable move (`say`, plus `physicalTell` if in-room) this
+         * character hears/sees before acting. Runs in topological waves.
+         */
+        after: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
         /** This character's own writer model and effort, over the scene's. */
         writer: z.ZodOptional<z.ZodObject<{
             model: z.ZodOptional<z.ZodString>;
@@ -128,6 +136,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
         knows?: string | undefined;
+        after?: string[] | undefined;
     }, {
         name: string;
         writer?: {
@@ -136,6 +145,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         } | undefined;
         presence?: "in-room" | "remote" | undefined;
         knows?: string | undefined;
+        after?: string[] | undefined;
     }>, "many">;
     writer: z.ZodOptional<z.ZodObject<{
         model: z.ZodOptional<z.ZodString>;
@@ -156,6 +166,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
         knows?: string | undefined;
+        after?: string[] | undefined;
     }[];
     id: string;
     chapter: string | number;
@@ -171,6 +182,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
     } | undefined;
     book?: string | undefined;
+    writingGuideMode?: "path" | "embed" | undefined;
     writingGuide?: string | undefined;
     reroll?: string | number | undefined;
     intent?: string | undefined;
@@ -186,6 +198,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         } | undefined;
         presence?: "in-room" | "remote" | undefined;
         knows?: string | undefined;
+        after?: string[] | undefined;
     }[];
     id: string;
     chapter: string | number;
@@ -201,6 +214,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
     } | undefined;
     book?: string | undefined;
+    writingGuideMode?: "path" | "embed" | undefined;
     writingGuide?: string | undefined;
     reroll?: string | number | undefined;
     intent?: string | undefined;
@@ -216,6 +230,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
         knows?: string | undefined;
+        after?: string[] | undefined;
     }[];
     id: string;
     chapter: string | number;
@@ -231,6 +246,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
     } | undefined;
     book?: string | undefined;
+    writingGuideMode?: "path" | "embed" | undefined;
     writingGuide?: string | undefined;
     reroll?: string | number | undefined;
     intent?: string | undefined;
@@ -246,6 +262,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         } | undefined;
         presence?: "in-room" | "remote" | undefined;
         knows?: string | undefined;
+        after?: string[] | undefined;
     }[];
     id: string;
     chapter: string | number;
@@ -261,6 +278,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
     } | undefined;
     book?: string | undefined;
+    writingGuideMode?: "path" | "embed" | undefined;
     writingGuide?: string | undefined;
     reroll?: string | number | undefined;
     intent?: string | undefined;
@@ -275,6 +293,8 @@ export declare const SCENE_STAGES: readonly SceneStage[];
 export declare const KNOWS_HEADING = "Only you know this going in; nobody else in the scene does until you say it:";
 /** Added to a remote character's setup, so their moves aim at what they'd send. */
 export declare const REMOTE_SETUP_NOTE = "You are not in the room. You take part only through what you send (messages, a call) and when you send it; nobody there can see you.";
+/** Heads the observable moves of earlier characters when a cast entry uses `after:`. */
+export declare const AFTER_HEADING = "Already happened in this scene (only what you could observe):";
 export interface SceneManifestEntry {
     character: string;
     presence: Presence;
@@ -288,7 +308,10 @@ export interface SceneManifestEntry {
 }
 export interface SceneManifest {
     scene: string;
+    /** Hash of the character-facing scene spec (excludes narrator-only `intent`). */
     specHash: string;
+    /** Hash of narrator-only `intent`; changing it does not invalidate brief/moves/sample. */
+    intentHash?: string;
     stagesRun: SceneStage[];
     characters: SceneManifestEntry[];
     totals?: {
@@ -334,6 +357,7 @@ export declare function loadSceneSpec(scenePath: string): {
     setup: string;
     intent: string;
     specHash: string;
+    intentHash: string;
 };
 /**
  * Runs a scene file's stages. Each stage reads what the stage before it

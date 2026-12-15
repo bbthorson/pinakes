@@ -134,7 +134,7 @@ describe('The blind move writer', () => {
       assert.equal(creates.length, 1);
       const req = creates[0];
       assert.equal(req.system, undefined);
-      assert.deepEqual(req.messages, [{ role: 'user', content: pinakes.renderCharacterBriefPrompt(bundle) }]);
+      assert.deepEqual(req.messages, [{ role: 'user', content: pinakes.renderWriterBriefPrompt(bundle) }]);
       assert.equal(req.output_config.format.type, 'json_schema');
       assert.equal(req.output_config.effort, 'low');
       assert.equal(req.fallbacks, 'default');
@@ -583,6 +583,279 @@ describe('chapter horizon', () => {
       const { bundle, errors } = pinakes.context(root, 'Emma', '2026-10-01', { chapter: 2 });
       assert.equal(bundle, undefined);
       assert.match(errors.join('\n'), /needs the story/);
+    });
+  });
+});
+
+describe('Scene Mode 2.4 improvements', () => {
+  test('editing intent after sample preserves stagesRun in manifest', async () => {
+    const root = makeUniverse({
+      'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+    });
+    try {
+      const dir = path.join(root, 'scenes/ch02-intent-hash');
+      fs.mkdirSync(dir, { recursive: true });
+      const scenePath = path.join(dir, 'scene.yaml');
+      const writeYaml = (intent: string) =>
+        fs.writeFileSync(
+          scenePath,
+          `id: intent-hash
+story: 01_book
+chapter: 2
+asOf: "2026-10-01"
+pov: Emma
+setup: Emma and Leo meet at the bar.
+intent: ${intent}
+characters:
+  - name: Emma
+  - name: Leo
+`,
+          'utf-8'
+        );
+      writeYaml('Initial intent.');
+      const first = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        writerClient: fakeClient().client,
+        scorer: new pinakes.MockDecisionScorer(),
+      });
+      assert.equal(first.ok, true, first.errors.join('; '));
+      assert.deepEqual(first.manifest?.stagesRun, ['brief', 'moves', 'sample', 'compose']);
+      const firstSpecHash = first.manifest?.specHash;
+      const firstIntentHash = first.manifest?.intentHash;
+
+      // Update only intent and re-run compose: specHash and stagesRun stay intact.
+      writeYaml('Refined intent after reading the draws.');
+      const second = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        stages: ['compose'],
+        scorer: new pinakes.MockDecisionScorer(),
+      });
+      assert.equal(second.ok, true, second.errors.join('; '));
+      assert.equal(second.manifest?.specHash, firstSpecHash);
+      assert.notEqual(second.manifest?.intentHash, firstIntentHash);
+      assert.deepEqual(second.manifest?.stagesRun, ['brief', 'moves', 'sample', 'compose']);
+      assert.match(fs.readFileSync(path.join(dir, 'handoff.md'), 'utf-8'), /Refined intent after reading the draws/);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('writer prompt uses moves-only contract matching MOVES_OUTPUT_SCHEMA', async () => {
+    const root = makeUniverse({
+      'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+    });
+    try {
+      const dir = path.join(root, 'scenes/ch02-contract');
+      fs.mkdirSync(dir, { recursive: true });
+      const scenePath = path.join(dir, 'scene.yaml');
+      fs.writeFileSync(
+        scenePath,
+        `id: contract
+story: 01_book
+chapter: 2
+asOf: "2026-10-01"
+pov: Emma
+setup: Emma enters the bar.
+characters:
+  - name: Emma
+`,
+        'utf-8'
+      );
+      const fake = fakeClient();
+      const res = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        stages: ['brief', 'moves'],
+        writerClient: fake.client,
+      });
+      assert.equal(res.ok, true, res.errors.join('; '));
+      assert.equal(fake.creates.length, 1);
+      const sent = String(fake.creates[0].messages?.[0]?.content ?? '');
+      assert.match(sent, /single "moves" array/);
+      assert.doesNotMatch(sent, /"character": "<character name or id>"/);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('writingGuideMode: path writes a pointer instead of embedding the guide', async () => {
+    const root = makeUniverse({
+      'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+      'lore/guide.md': '# Guide\n\nUNIQUE_GUIDE_BODY_SENTINEL\n',
+    });
+    try {
+      const dir = path.join(root, 'scenes/ch02-guide');
+      fs.mkdirSync(dir, { recursive: true });
+      const scenePath = path.join(dir, 'scene.yaml');
+      fs.writeFileSync(
+        scenePath,
+        `id: guide
+story: 01_book
+chapter: 2
+asOf: "2026-10-01"
+pov: Emma
+setup: Emma enters the bar.
+writingGuide: lore/guide.md
+writingGuideMode: path
+characters:
+  - name: Emma
+`,
+        'utf-8'
+      );
+      const res = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        writerClient: fakeClient().client,
+        scorer: new pinakes.MockDecisionScorer(),
+      });
+      assert.equal(res.ok, true, res.errors.join('; '));
+      const md = fs.readFileSync(path.join(dir, 'handoff.md'), 'utf-8');
+      assert.match(md, /Read `lore\/guide\.md` before drafting\./);
+      assert.doesNotMatch(md, /UNIQUE_GUIDE_BODY_SENTINEL/);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('compose warns on overlapping physical tells across in-room characters', async () => {
+    const root = makeUniverse({
+      'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+    });
+    try {
+      const dir = path.join(root, 'scenes/ch02-tells');
+      fs.mkdirSync(dir, { recursive: true });
+      const scenePath = path.join(dir, 'scene.yaml');
+      fs.writeFileSync(
+        scenePath,
+        `id: tells
+story: 01_book
+chapter: 2
+asOf: "2026-10-01"
+pov: Emma
+setup: Emma and Leo sit at the table.
+characters:
+  - name: Emma
+  - name: Leo
+`,
+        'utf-8'
+      );
+      const dupTellMoves = {
+        moves: [
+          { id: 'A', tactic: 'direct', notice: 'n', say: 'Hi.', holdBack: 'h', physicalTell: 'Taps two fingers on the table edge.' },
+          { id: 'B', tactic: 'warm', notice: 'n', say: 'Hey.', holdBack: 'h', physicalTell: 'Taps one finger on the table edge.' },
+          { id: 'C', tactic: 'guarded', notice: 'n', say: 'Yo.', holdBack: 'h', physicalTell: 'Taps fingers against the table edge.' },
+        ],
+      };
+      const res = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        writerClient: fakeClient(() => okReply(dupTellMoves)).client,
+        scorer: new pinakes.MockDecisionScorer(),
+      });
+      assert.equal(res.ok, true, res.errors.join('; '));
+      assert.ok(
+        res.warnings.some((w) => w.includes('Overlapping physical tells') && w.includes('Emma') && w.includes('Leo')),
+        `expected overlap warning, got: ${JSON.stringify(res.warnings)}`
+      );
+      assert.match(fs.readFileSync(path.join(dir, 'handoff.md'), 'utf-8'), /Overlapping physical tells/);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('after: runs in topological waves and passes only observable surface to reactive briefs', async () => {
+    const root = makeUniverse({
+      'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+    });
+    try {
+      const dir = path.join(root, 'scenes/ch02-waves');
+      fs.mkdirSync(dir, { recursive: true });
+      const scenePath = path.join(dir, 'scene.yaml');
+      fs.writeFileSync(
+        scenePath,
+        `id: waves
+story: 01_book
+chapter: 2
+asOf: "2026-10-01"
+pov: Emma
+setup: Emma and Leo meet at the bar.
+intent: SECRET_INTENT_MARKER
+characters:
+  - name: Emma
+    knows: EMMA_PRIVATE_KNOWS_MARKER
+  - name: Leo
+    after: [Emma]
+`,
+        'utf-8'
+      );
+      const emmaMoves = {
+        moves: [
+          { id: 'A', tactic: 'EMMA_TACTIC_SECRET', notice: 'EMMA_NOTICE_SECRET', say: 'EMMA_SPOKEN_LINE', holdBack: 'EMMA_HOLDBACK_SECRET', physicalTell: 'EMMA_VISIBLE_TELL' },
+          { id: 'B', tactic: 'EMMA_TACTIC_SECRET', notice: 'EMMA_NOTICE_SECRET', say: 'EMMA_SPOKEN_LINE', holdBack: 'EMMA_HOLDBACK_SECRET', physicalTell: 'EMMA_VISIBLE_TELL' },
+          { id: 'C', tactic: 'EMMA_TACTIC_SECRET', notice: 'EMMA_NOTICE_SECRET', say: 'EMMA_SPOKEN_LINE', holdBack: 'EMMA_HOLDBACK_SECRET', physicalTell: 'EMMA_VISIBLE_TELL' },
+        ],
+      };
+      const fake = fakeClient((params) => {
+        const prompt = String(params.messages?.[0]?.content ?? '');
+        return okReply(prompt.includes('Brief Input — Emma') ? emmaMoves : { moves: MOVES });
+      });
+      const res = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        writerClient: fake.client,
+        scorer: new pinakes.MockDecisionScorer(),
+      });
+      assert.equal(res.ok, true, res.errors.join('; '));
+      assert.equal(fake.creates.length, 2);
+      const leoPrompt = String(fake.creates[1].messages?.[0]?.content ?? '');
+      assert.match(leoPrompt, /Already happened in this scene/);
+      assert.match(leoPrompt, /EMMA_SPOKEN_LINE/);
+      assert.match(leoPrompt, /EMMA_VISIBLE_TELL/);
+      // Firewall: Leo must never see Emma's interiority, knows, or scene intent.
+      assert.doesNotMatch(leoPrompt, /EMMA_TACTIC_SECRET|EMMA_NOTICE_SECRET|EMMA_HOLDBACK_SECRET|EMMA_PRIVATE_KNOWS_MARKER|SECRET_INTENT_MARKER/);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('context.recentScenes surfaces same-book post-stretch POV summaries without leaking to non-POV', () => {
+    const ch1 = `---
+chapter: 1
+title: "Chapter 1"
+date: "2026-10-01"
+location: ["The Bar"]
+pov: Emma
+characters_present: [Emma, Leo]
+beat_purpose: "Emma noticed the empty jar without saying a word."
+---
+Body of chapter 1.
+`;
+    const ch2 = `---
+chapter: 2
+title: "Chapter 2"
+date: "2026-10-01"
+location: ["The Bar"]
+pov: Emma
+characters_present: [Emma, Leo]
+---
+Body of chapter 2.
+`;
+    const files: Files = {
+      'stories/01_book/chapters/01_one.md': ch1,
+      'stories/01_book/chapters/02_two.md': ch2,
+    };
+    withUniverse(files, (root) => {
+      appendConfig(root, 'context:\n  recentScenes:\n    mode: pov-only\n');
+      const emmaCtx = pinakes.context(root, 'Emma', '2026-10-01', { story: '01_book', chapter: 2 });
+      assert.deepEqual(emmaCtx.errors, []);
+      assert.equal(emmaCtx.bundle?.history.scenes[0]?.summary, 'Emma noticed the empty jar without saying a word.');
+
+      // Leo was present in Ch 1, but Emma was POV: Leo must not see Emma's beat_purpose.
+      const leoCtx = pinakes.context(root, 'Leo', '2026-10-01', { story: '01_book', chapter: 2 });
+      assert.deepEqual(leoCtx.errors, []);
+      assert.equal(leoCtx.bundle?.history.scenes[0]?.summary, undefined);
     });
   });
 });
