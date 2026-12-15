@@ -31,17 +31,20 @@ characters:
     presence: remote     # in-room (default) or remote
     knows: >-            # optional: what only she knows going in
       The caterer cancelled on her an hour ago.
+    after: [Emma]        # optional: react to earlier characters' observable moves
     writer:              # optional: this character's own model and effort
       model: claude-sonnet-5-5
 # optional: reroll, scorer (clef | clef-flash | llm | mock), floor,
-# temperature, writingGuide, writer: { model, effort }
+# temperature, writingGuide, writingGuideMode (embed | path),
+# writer: { model, effort }
 ```
 
 **Setup and intent go to different readers.** Every character's brief carries
 the setup, so whatever it says, the characters know. `intent` is where the
 scene should land, and it goes only into the handoff, for the narrator: never
 into a brief, the writer's requests or the scorer. Put the arc there, not in
-the setup.
+the setup. Refining `intent` after sampling updates `intentHash` without
+invalidating `specHash` or earlier `stagesRun`.
 
 **`knows` is for one character.** A reveal a character brings into the scene,
 a fact the others don't have yet, goes in `knows` on their cast entry. It goes
@@ -50,6 +53,12 @@ that says it isn't masked as knowledge they lack. No other brief and no
 handoff gets it; their moves carry whatever they say of it. Put it in the
 setup and everyone reaches the turn first; put it in `intent` and the one
 character who should make it can't.
+
+**Reactive waves (`after:`).** Listing other cast members in `after:` runs the
+scene in topological waves: wave 0 runs `brief` → `moves` → `sample` first,
+and later waves receive strictly the **observable surface** (`say`, plus
+`physicalTell` if in-room) of the characters they depend on—never their
+interiority, `knows`, or scene `intent`.
 
 **Each character is a separate request.** The moves stage sends one request
 per character, carrying only that character's brief, and runs up to
@@ -67,11 +76,12 @@ their physical tell.
 | `brief` | the scene file, the universe | `briefs/<character>.md`: the prompt the writer sees |
 | `moves` | the briefs | `moves/<character>.json`, from the blind writer |
 | `sample` | `moves/` | `rolls/<character>.json`, seeded `book:chapter:date:character:scene[:reroll]` |
-| `compose` | `rolls/`, `intent` | `handoff.md`, `handoff.json` |
+| `compose` | `rolls/`, `intent` | `handoff.md`, `handoff.json` (warns on overlapping physical tells; `writingGuideMode: path` references the guide by path) |
 
-Every run writes `manifest.json`: the scene file's hash, the stages run, and
-per character the brief hash, where the moves came from (`writer` or `hand`),
-the writer model, tokens, cost and the chosen move.
+Every run writes `manifest.json`: the character-facing scene hash (`specHash`),
+the separate `intentHash`, the stages run, and per character the brief hash,
+where the moves came from (`writer` or `hand`), the writer model, tokens, cost
+and the chosen move.
 
 **Resuming.** A moves file already on disk is kept, so you can write or edit
 moves by hand and the writer isn't called for them. If the brief has changed

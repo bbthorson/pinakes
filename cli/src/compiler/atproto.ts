@@ -377,6 +377,7 @@ export function compileProject(
           participants: present(resolvePeople(ch.charactersPresent)),
           referenced: present(resolvePeople(ch.charactersReferenced)),
           primaryEvent: ch.beatPurpose || undefined,
+          onPageSummary: ch.onPageSummary || undefined,
           createdAt,
           sourceFile: ch.relativeFilePath,
         })

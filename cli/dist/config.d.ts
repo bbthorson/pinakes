@@ -131,6 +131,21 @@ export declare const ConfigSchema: z.ZodObject<{
             excludeParagraphs?: string[] | undefined;
             frontmatter?: string[] | undefined;
         }>>;
+        /**
+         * Whether to include recent same-book scene summaries (after the
+         * character's latest approved stretch) in the context bundle:
+         * - `off` (default): title only, matching Pinakes 2.3 and earlier.
+         * - `pov-only`: uses `onPageSummary` if present, otherwise `primaryEvent`
+         *   only for scenes where this character was the POV.
+         * - `on-page-only`: uses `onPageSummary` only (never `primaryEvent`).
+         */
+        recentScenes: z.ZodDefault<z.ZodObject<{
+            mode: z.ZodDefault<z.ZodEnum<["off", "pov-only", "on-page-only"]>>;
+        }, "strip", z.ZodTypeAny, {
+            mode: "off" | "pov-only" | "on-page-only";
+        }, {
+            mode?: "off" | "pov-only" | "on-page-only" | undefined;
+        }>>;
     }, "strip", z.ZodTypeAny, {
         affect: "off" | "auto";
         codex: {
@@ -139,6 +154,9 @@ export declare const ConfigSchema: z.ZodObject<{
             excludeParagraphs: string[];
             frontmatter: string[];
         };
+        recentScenes: {
+            mode: "off" | "pov-only" | "on-page-only";
+        };
     }, {
         affect?: "off" | "auto" | undefined;
         codex?: {
@@ -146,6 +164,9 @@ export declare const ConfigSchema: z.ZodObject<{
             exclude?: Record<string, string[]> | undefined;
             excludeParagraphs?: string[] | undefined;
             frontmatter?: string[] | undefined;
+        } | undefined;
+        recentScenes?: {
+            mode?: "off" | "pov-only" | "on-page-only" | undefined;
         } | undefined;
     }>>;
     /**
@@ -648,6 +669,12 @@ export declare const ConfigSchema: z.ZodObject<{
         review: z.ZodDefault<z.ZodObject<{
             priorChapters: z.ZodDefault<z.ZodNumber>;
             upcomingChapters: z.ZodDefault<z.ZodNumber>;
+            /**
+             * How `compose` includes the writing guide in `handoff.md`:
+             * - `embed` (default): inline the full writing guide file.
+             * - `path`: reference the file path instead of duplicating it into every handoff.
+             */
+            writingGuideMode: z.ZodDefault<z.ZodEnum<["embed", "path"]>>;
             paths: z.ZodDefault<z.ZodObject<{
                 writingGuide: z.ZodOptional<z.ZodString>;
                 voiceGuide: z.ZodOptional<z.ZodString>;
@@ -693,6 +720,7 @@ export declare const ConfigSchema: z.ZodObject<{
             };
             priorChapters: number;
             upcomingChapters: number;
+            writingGuideMode: "path" | "embed";
         }, {
             paths?: {
                 writingGuide?: string | undefined;
@@ -707,6 +735,7 @@ export declare const ConfigSchema: z.ZodObject<{
             } | undefined;
             priorChapters?: number | undefined;
             upcomingChapters?: number | undefined;
+            writingGuideMode?: "path" | "embed" | undefined;
         }>>;
     }, "strip", z.ZodTypeAny, {
         scorer: {
@@ -796,6 +825,7 @@ export declare const ConfigSchema: z.ZodObject<{
             };
             priorChapters: number;
             upcomingChapters: number;
+            writingGuideMode: "path" | "embed";
         };
     }, {
         scorer?: {
@@ -885,6 +915,7 @@ export declare const ConfigSchema: z.ZodObject<{
             } | undefined;
             priorChapters?: number | undefined;
             upcomingChapters?: number | undefined;
+            writingGuideMode?: "path" | "embed" | undefined;
         } | undefined;
     }>>;
     /**
@@ -950,6 +981,9 @@ export declare const ConfigSchema: z.ZodObject<{
             exclude: Record<string, string[]>;
             excludeParagraphs: string[];
             frontmatter: string[];
+        };
+        recentScenes: {
+            mode: "off" | "pov-only" | "on-page-only";
         };
     };
     prose: {
@@ -1053,6 +1087,7 @@ export declare const ConfigSchema: z.ZodObject<{
             };
             priorChapters: number;
             upcomingChapters: number;
+            writingGuideMode: "path" | "embed";
         };
     };
 }, {
@@ -1107,6 +1142,9 @@ export declare const ConfigSchema: z.ZodObject<{
             exclude?: Record<string, string[]> | undefined;
             excludeParagraphs?: string[] | undefined;
             frontmatter?: string[] | undefined;
+        } | undefined;
+        recentScenes?: {
+            mode?: "off" | "pov-only" | "on-page-only" | undefined;
         } | undefined;
     } | undefined;
     prose?: {
@@ -1210,6 +1248,7 @@ export declare const ConfigSchema: z.ZodObject<{
             } | undefined;
             priorChapters?: number | undefined;
             upcomingChapters?: number | undefined;
+            writingGuideMode?: "path" | "embed" | undefined;
         } | undefined;
     } | undefined;
 }>;

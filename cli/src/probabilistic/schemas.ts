@@ -142,6 +142,6 @@ export interface NarratorHandoffBundle {
   intent?: string;
   pov: PovCharacterMove;
   others: ObservableCharacterMove[];
-  writingGuide?: { path: string; content: string };
+  writingGuide?: { path: string; content?: string };
   narratorGuidance: string[];
 }

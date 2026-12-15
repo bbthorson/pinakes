@@ -75,7 +75,7 @@ export interface ContextBundle {
   }[];
   history: {
     posts: { id: string; author: string; storyDate: string; storyTime?: string; inReplyTo?: string; text: string }[];
-    scenes: { id: string; storyDate: string; storyDateEnd?: string; title: string }[];
+    scenes: { id: string; storyDate: string; storyDateEnd?: string; title: string; summary?: string }[];
   };
   fullState: boolean;
 }
@@ -272,10 +272,18 @@ export function buildContext(
   // chapter, cut by it as well: no scene or affect event from this chapter on,
   // no state event from a later one (this chapter's own state is the short
   // tier the scene is drafted from). Fails closed without a story to anchor it.
+  let currentBook: string | undefined;
   if (options.chapter !== undefined && options.chapter !== '') {
     const horizon = chapterHorizon(engine, options.story, options.chapter);
     if ('error' in horizon) return { errors: [horizon.error] };
+    currentBook = horizon.book;
     records = records.filter((r) => !beyondHorizon(r, NS, horizon));
+  } else if (options.story) {
+    const needle = options.story.toLowerCase();
+    const matches = engine
+      .getStories()
+      .filter((s) => path.basename(s).toLowerCase().includes(needle) || bookKeyOf(s) === needle);
+    if (matches.length === 1) currentBook = bookKeyOf(matches[0]);
   }
 
   const resolved = registry.resolve(characterName, 'character');
@@ -470,10 +478,31 @@ export function buildContext(
     .sort((a, b) => a.storyDate.localeCompare(b.storyDate) || String(a.storyTime ?? '').localeCompare(String(b.storyTime ?? '')))
     .map((p) => ({ id: p.id, author: p.author, storyDate: p.storyDate, storyTime: p.storyTime, inReplyTo: p.inReplyTo, text: p.text ?? '' }));
 
+  const recentMode = config.context.recentScenes?.mode ?? 'off';
+  const stretchAsOf = typeof latest?.asOf === 'string' ? latest.asOf : undefined;
   const scenes = typed('scene')
     .filter((s) => (s.participants ?? []).includes(id) && ends(s) <= asOf)
     .sort((a, b) => a.storyDate.localeCompare(b.storyDate) || a.id.localeCompare(b.id, undefined, { numeric: true }))
-    .map((s) => ({ id: s.id, storyDate: s.storyDate, storyDateEnd: s.storyDateEnd, title: s.title }));
+    .map((s) => {
+      let summary: string | undefined;
+      if (recentMode !== 'off' && currentBook && String(s.id).startsWith(`scene.${currentBook}.`)) {
+        const afterStretch = !stretchAsOf || ends(s) > stretchAsOf;
+        if (afterStretch) {
+          if (typeof s.onPageSummary === 'string' && s.onPageSummary.trim()) {
+            summary = s.onPageSummary.trim();
+          } else if (recentMode === 'pov-only' && s.pov === id && typeof s.primaryEvent === 'string' && s.primaryEvent.trim()) {
+            summary = s.primaryEvent.trim();
+          }
+        }
+      }
+      return {
+        id: s.id,
+        storyDate: s.storyDate,
+        storyDateEnd: s.storyDateEnd,
+        title: s.title,
+        ...(summary ? { summary } : {}),
+      };
+    });
 
   // Only a stretch that declared its affect has coordinates (the compiler
   // never infers them), so this needs no special case to stay silent for one
@@ -618,7 +647,7 @@ export function renderMarkdown(b: ContextBundle): string {
     out.push('Scenes they were present for:');
     for (const s of b.history.scenes) {
       const span = s.storyDateEnd ? `${s.storyDate} to ${s.storyDateEnd}` : s.storyDate;
-      out.push(`- ${s.id} (${span}): ${s.title}`);
+      out.push(`- ${s.id} (${span}): ${s.title}${s.summary ? ` — ${s.summary}` : ''}`);
     }
     out.push('');
   }

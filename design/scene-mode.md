@@ -1,7 +1,7 @@
 ---
 title: Scene Mode 2.2 — scene files, a blind move writer, and cost estimates
 status: implemented
-implemented_in: Pinakes 2.2.0, 2.3.0 (knows)
+implemented_in: Pinakes 2.2.0, 2.3.0 (knows), 2.4.0 (intentHash, moves-only prompt, writingGuideMode, tell overlap, reactive after waves, recentScenes)
 date: 2026-12-12
 driver: Supper Club Secrets, drafting Book 3 Ch 1 through the whole Scene-Mode chain by hand
 depends_on: probabilistic layer (brief, sample, compose), held-secret rules

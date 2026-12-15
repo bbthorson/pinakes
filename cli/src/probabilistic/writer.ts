@@ -23,7 +23,7 @@ import {
 } from './schemas.js';
 import {
   evaluateDeterministicMask,
-  renderCharacterBriefPrompt,
+  renderWriterBriefPrompt,
   type CharacterBriefPromptBundle,
 } from './brief.js';
 
@@ -201,7 +201,7 @@ export async function writeCharacterMoves(
   settings: WriterSettings,
   rules: SecretConstraintRule[]
 ): Promise<WriteMovesResult> {
-  const prompt = renderCharacterBriefPrompt(bundle);
+  const prompt = renderWriterBriefPrompt(bundle);
   const name = bundle.character.displayName;
   let response: any;
   try {
@@ -283,7 +283,7 @@ export async function estimateMoves(
 ): Promise<MovesEstimate> {
   const lines: EstimateLine[] = [];
   for (const { bundle, settings } of items) {
-    const body = requestBody(renderCharacterBriefPrompt(bundle), settings);
+    const body = requestBody(renderWriterBriefPrompt(bundle), settings);
     const counted = await client.beta.messages.countTokens({
       model: body.model,
       messages: body.messages,

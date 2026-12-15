@@ -59,6 +59,7 @@ export interface ContextBundle {
             storyDate: string;
             storyDateEnd?: string;
             title: string;
+            summary?: string;
         }[];
     };
     fullState: boolean;

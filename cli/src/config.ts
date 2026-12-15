@@ -204,8 +204,25 @@ export const ConfigSchema = z.object({
           frontmatter: z.array(z.string()).default([]),
         })
         .default({ include: [], exclude: {}, excludeParagraphs: [], frontmatter: [] }),
+      /**
+       * Whether to include recent same-book scene summaries (after the
+       * character's latest approved stretch) in the context bundle:
+       * - `off` (default): title only, matching Pinakes 2.3 and earlier.
+       * - `pov-only`: uses `onPageSummary` if present, otherwise `primaryEvent`
+       *   only for scenes where this character was the POV.
+       * - `on-page-only`: uses `onPageSummary` only (never `primaryEvent`).
+       */
+      recentScenes: z
+        .object({
+          mode: z.enum(['off', 'pov-only', 'on-page-only']).default('off'),
+        })
+        .default({ mode: 'off' }),
     })
-    .default({ affect: 'auto', codex: { include: [], exclude: {}, excludeParagraphs: [], frontmatter: [] } }),
+    .default({
+      affect: 'auto',
+      codex: { include: [], exclude: {}, excludeParagraphs: [], frontmatter: [] },
+      recentScenes: { mode: 'off' },
+    }),
   /**
    * Affect labels (`labels`, integers in [-100, 100], with optional `aliases`)
    * and attractor basins (`basins`: directives for a built-in basin, or `when`
@@ -383,6 +400,12 @@ export const ConfigSchema = z.object({
         .object({
           priorChapters: z.number().int().min(0).default(3),
           upcomingChapters: z.number().int().min(1).default(4),
+          /**
+           * How `compose` includes the writing guide in `handoff.md`:
+           * - `embed` (default): inline the full writing guide file.
+           * - `path`: reference the file path instead of duplicating it into every handoff.
+           */
+          writingGuideMode: z.enum(['embed', 'path']).default('embed'),
           paths: z
             .object({
               writingGuide: z.string().optional(),

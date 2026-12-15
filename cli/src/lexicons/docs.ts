@@ -143,6 +143,11 @@ function scene(ns: string): LexiconDoc {
               description: 'One-line summary of what the scene accomplishes.',
               maxLength: 3000,
             },
+            onPageSummary: {
+              type: 'string',
+              description: 'Observable-only summary of what happened on the page, safe for participant context bundles.',
+              maxLength: 3000,
+            },
             createdAt: {
               type: 'string',
               description:

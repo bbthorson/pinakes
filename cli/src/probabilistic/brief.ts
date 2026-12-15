@@ -127,6 +127,23 @@ export const THREE_MOVE_BRIEF_CONTRACT = [
   'Stay strictly inside what this character knows as of the date above. Never invent or anticipate future plot beats.',
 ].join('\n');
 
+/**
+ * Contract for the blind move writer (`pinakes moves` / `pinakes scene`),
+ * matching `MOVES_OUTPUT_SCHEMA`: only the `moves` array, since character,
+ * date, book and chapter come from the bundle and cannot be invented.
+ */
+export const MOVES_ONLY_BRIEF_CONTRACT = [
+  'Produce a JSON object with a single "moves" array of three moves:',
+  '{',
+  '  "moves": [',
+  '    { "id": "A", "tactic": "characteristic move", "notice": "...", "say": "...", "holdBack": "...", "physicalTell": "..." },',
+  '    { "id": "B", "tactic": "secondary contradiction-engine side", "notice": "...", "say": "...", "holdBack": "...", "physicalTell": "..." },',
+  '    { "id": "C", "tactic": "guarded or lateral angle", "notice": "...", "say": "...", "holdBack": "...", "physicalTell": "..." }',
+  '  ]',
+  '}',
+  'Stay strictly inside what this character knows as of the date above. Never invent or anticipate future plot beats.',
+].join('\n');
+
 export function buildSceneBriefBundles(
   root: string,
   config: Config,
@@ -202,6 +219,11 @@ export function renderCharacterBriefPrompt(bundle: CharacterBriefPromptBundle): 
     '```',
     '',
   ].join('\n');
+}
+
+/** Renders the prompt sent to the blind move writer (`MOVES_ONLY_BRIEF_CONTRACT`). */
+export function renderWriterBriefPrompt(bundle: CharacterBriefPromptBundle): string {
+  return renderCharacterBriefPrompt({ ...bundle, briefContract: MOVES_ONLY_BRIEF_CONTRACT });
 }
 
 /**

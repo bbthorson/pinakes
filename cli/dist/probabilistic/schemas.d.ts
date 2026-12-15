@@ -317,7 +317,7 @@ export interface NarratorHandoffBundle {
     others: ObservableCharacterMove[];
     writingGuide?: {
         path: string;
-        content: string;
+        content?: string;
     };
     narratorGuidance: string[];
 }

@@ -14,11 +14,45 @@ import path from 'path';
 import { nodeFS } from '../fs.js';
 export const DEFAULT_NARRATOR_GUIDANCE = [
     'Third-person-limited POV lock: render interiority (`notice`, `holdBack`) ONLY for the POV character. Non-POV characters are represented strictly by observable speech (`say`) and physical tells (`physicalTell`); never head-hop into their private thoughts or unspoken motives.',
-    'Avoid brief-to-dialogue seams: integrate each character\'s sampled move organically into conversational turns and scene rhythm rather than splicing a greeting or line into turn two of an already-started exchange.',
+    'Avoid brief-to-dialogue seams: treat each character\'s sampled `say` and `physicalTell` as beat anchors to weave into natural, interrupting conversational rhythm—adjust turn-order phrasing where needed and vary overlapping physical gestures across characters rather than splicing verbatim blocks.',
     'Respect the observable surface: convey non-POV hesitation, deflection, or subtext solely through phrasing, timing, and physical tells as perceived by the POV character.',
 ];
 /** Added to the guidance when any non-POV character is remote. */
 export const REMOTE_PRESENCE_GUIDANCE = 'Remote characters are rendered only through what the medium shows: words, timing, typing indicators. They have no physical tell, because the POV character cannot see them.';
+/**
+ * Distinctive physical-tell motifs that independent blind writers often
+ * converge on in the same scene (e.g. tapping the table edge, squaring an
+ * object to the table edge). Flagged as warnings so the narrator varies one.
+ */
+const TELL_MOTIFS = [
+    { label: 'tapping the table/edge', pattern: /\btap(?:s|ping|ped)?\b[^.!?\n]{0,40}\b(?:table|edge|counter|wood|laminate)\b/i },
+    { label: 'squaring/straightening to an edge', pattern: /\b(?:squar(?:es|ing|ed)|straighten(?:s|ing|ed))\b/i },
+    { label: 'turning a mug/glass/jar', pattern: /\bturn(?:s|ing|ed)?\b[^.!?\n]{0,30}\b(?:mug|cup|glass|jar)\b/i },
+    { label: 'hand in/out of pocket', pattern: /\b(?:pocket)\b/i },
+    { label: 'folding/smoothing napkin or paper', pattern: /\b(?:napkin|placemat)\b/i },
+];
+/**
+ * Detects when two or more in-room characters in a scene share the same
+ * concrete physical-tell motif so the narrator can vary them in prose.
+ */
+export function detectOverlappingPhysicalTells(pov, others) {
+    const active = [];
+    if (pov.physicalTell.trim())
+        active.push({ character: pov.character, tell: pov.physicalTell });
+    for (const o of others) {
+        if (o.presence !== 'remote' && o.physicalTell.trim()) {
+            active.push({ character: o.character, tell: o.physicalTell });
+        }
+    }
+    const warnings = [];
+    for (const motif of TELL_MOTIFS) {
+        const matched = active.filter((a) => motif.pattern.test(a.tell)).map((a) => a.character);
+        if (matched.length >= 2) {
+            warnings.push(`Overlapping physical tells (${motif.label}): ${matched.join(', ')}. Vary them in prose.`);
+        }
+    }
+    return warnings;
+}
 function sameCharacter(a, b, aId) {
     const norm = (s) => s.trim().toLowerCase();
     if (norm(a) === norm(b))
@@ -47,16 +81,16 @@ export function composeNarratorBundle(options) {
     const errors = [];
     const ufs = options.ufs ?? nodeFS;
     if (options.winningMoves.length === 0) {
-        return { errors: ['No winning character moves provided.'] };
+        return { errors: ['No winning character moves provided.'], warnings: [] };
     }
     const povMatches = options.winningMoves.filter((w) => sameCharacter(w.character, options.povCharacter, w.characterId));
     if (povMatches.length === 0) {
         errors.push(`POV character '${options.povCharacter}' was not found among the provided winning moves.`);
-        return { errors };
+        return { errors, warnings: [] };
     }
     if (povMatches.length > 1) {
         errors.push(`Multiple winning moves matched POV character '${options.povCharacter}'.`);
-        return { errors };
+        return { errors, warnings: [] };
     }
     const povEntry = povMatches[0];
     const pov = {
@@ -72,6 +106,7 @@ export function composeNarratorBundle(options) {
     const others = options.winningMoves
         .filter((w) => w !== povEntry)
         .map(stripToObservableSurface);
+    const warnings = detectOverlappingPhysicalTells(pov, others);
     let writingGuide;
     if (options.writingGuidePath) {
         const abs = options.projectRoot
@@ -79,15 +114,19 @@ export function composeNarratorBundle(options) {
             : path.resolve(options.writingGuidePath);
         if (!ufs.exists(abs)) {
             errors.push(`Writing guide not found at ${options.writingGuidePath}.`);
-            return { errors };
+            return { errors, warnings };
         }
-        writingGuide = {
-            path: options.writingGuidePath,
-            content: ufs.readFile(abs).trim(),
-        };
+        writingGuide =
+            options.writingGuideMode === 'path'
+                ? { path: options.writingGuidePath }
+                : {
+                    path: options.writingGuidePath,
+                    content: ufs.readFile(abs).trim(),
+                };
     }
     return {
         errors: [],
+        warnings,
         bundle: {
             ...(options.book ? { book: options.book } : {}),
             ...(options.chapter !== undefined ? { chapter: options.chapter } : {}),
@@ -100,6 +139,7 @@ export function composeNarratorBundle(options) {
             narratorGuidance: [
                 ...DEFAULT_NARRATOR_GUIDANCE,
                 ...(others.some((o) => o.presence === 'remote') ? [REMOTE_PRESENCE_GUIDANCE] : []),
+                ...warnings,
                 ...(options.extraGuidance ?? []),
             ],
         },
@@ -148,7 +188,12 @@ export function renderNarratorBundleMarkdown(bundle) {
         out.push(`- ${g}`);
     out.push('');
     if (bundle.writingGuide) {
-        out.push(`## Writing Guide (\`${bundle.writingGuide.path}\`)`, '', bundle.writingGuide.content, '');
+        if (bundle.writingGuide.content) {
+            out.push(`## Writing Guide (\`${bundle.writingGuide.path}\`)`, '', bundle.writingGuide.content, '');
+        }
+        else {
+            out.push('## Writing Guide', '', `Read \`${bundle.writingGuide.path}\` before drafting.`, '');
+        }
     }
     return out.join('\n').replace(/\n{3,}/g, '\n\n') + '\n';
 }
