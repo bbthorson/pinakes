@@ -330,6 +330,22 @@ export const ConfigSchema = z.object({
             concurrency: z.number().int().positive().default(4),
         })
             .default({}),
+        /**
+         * The blind narrator drafter (`pinakes draft` / `pinakes scene --stage draft`).
+         * Sees only the composed handoff, writing guide, and optional prior chapter prose.
+         */
+        drafter: z
+            .object({
+            provider: z.enum(['anthropic']).default('anthropic'),
+            model: z.string().default('claude-opus-5-5'),
+            effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
+            apiKeyEnv: z.string().default('ANTHROPIC_API_KEY'),
+            maxTokens: z.number().int().positive().default(16000),
+            fallbacks: z.boolean().default(true),
+            /** Prior chapters in the same book to include for cadence/continuity (0 disables). */
+            priorChapters: z.number().int().min(0).default(1),
+        })
+            .default({}),
         escalation: z
             .object({
             lowConfidence: z.number().min(0).max(1).default(0.35),

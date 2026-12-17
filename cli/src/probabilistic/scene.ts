@@ -50,6 +50,14 @@ import {
   type WriterEffort,
   type WriterUsage,
 } from './writer.js';
+import {
+  draftSceneProse,
+  estimateDraft,
+  resolveDrafterSettings,
+  type DraftEstimate,
+  type DraftInput,
+  type PriorChapterProse,
+} from './drafter.js';
 
 /** Assembles Scene-Mode 3-Move Character Brief prompt bundles with the information firewall enforced. */
 export function briefBundles(
@@ -338,6 +346,13 @@ export const SceneSpecSchema = z
         effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
       })
       .optional(),
+    drafter: z
+      .object({
+        model: z.string().optional(),
+        effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+        priorChapters: z.number().int().min(0).optional(),
+      })
+      .optional(),
   })
   .superRefine((v, ctx) => {
     if (!v.setup && !v.setupFile) {
@@ -387,8 +402,8 @@ export const SceneSpecSchema = z
   });
 export type SceneSpec = z.infer<typeof SceneSpecSchema>;
 
-export type SceneStage = 'brief' | 'moves' | 'sample' | 'compose';
-export const SCENE_STAGES: readonly SceneStage[] = ['brief', 'moves', 'sample', 'compose'];
+export type SceneStage = 'brief' | 'moves' | 'sample' | 'compose' | 'draft';
+export const SCENE_STAGES: readonly SceneStage[] = ['brief', 'moves', 'sample', 'compose', 'draft'];
 
 /** Heads a character's `knows`, in their brief and their scorer's setup. */
 export const KNOWS_HEADING = 'Only you know this going in; nobody else in the scene does until you say it:';
@@ -412,6 +427,14 @@ export interface SceneManifestEntry {
   chosenMoveId?: MoveId;
 }
 
+export interface SceneManifestDraft {
+  /** Hash of the `handoff.md` the draft was written from (or adopted against). */
+  fromHandoffHash?: string;
+  source?: 'drafter' | 'hand';
+  model?: string;
+  usage?: WriterUsage;
+}
+
 export interface SceneManifest {
   scene: string;
   /** Hash of the character-facing scene spec (excludes narrator-only `intent`). */
@@ -420,8 +443,10 @@ export interface SceneManifest {
   intentHash?: string;
   stagesRun: SceneStage[];
   characters: SceneManifestEntry[];
+  draft?: SceneManifestDraft;
   totals?: { inputTokens: number; outputTokens: number; cost?: number };
   estimate?: MovesEstimate;
+  draftEstimate?: DraftEstimate;
   updatedAt: string;
 }
 
@@ -430,14 +455,16 @@ export interface RunSceneOptions {
   universe: UniverseInput;
   /** Path to the scene YAML. Outputs go in its directory. */
   scenePath: string;
-  /** Stages to run, in order. Default: all four. */
+  /** Stages to run, in order. Default: all five. */
   stages?: SceneStage[];
-  /** Count tokens and price the moves stage instead of running it. */
+  /** Count tokens and price the moves (or draft, when `--stage draft`) stage instead of running it. */
   estimate?: boolean;
-  /** Overrides the writer model for this run. */
+  /** Overrides the writer/drafter model for this run. */
   model?: string;
   /** Injected writer client (tests); otherwise built from `apiKeyEnv`. */
   writerClient?: WriterClient;
+  /** Injected drafter client (tests); falls back to `writerClient` or `drafter.apiKeyEnv`. */
+  drafterClient?: WriterClient;
   /** Injected scorer (tests); otherwise from the scene file or config. */
   scorer?: DecisionScorer;
   /** Fixed clock for the manifest (tests). */
@@ -450,7 +477,9 @@ export interface RunSceneResult {
   warnings: string[];
   manifest?: SceneManifest;
   handoff?: NarratorHandoffBundle;
+  draft?: string;
   estimate?: MovesEstimate;
+  draftEstimate?: DraftEstimate;
   /** Files written, relative to the scene directory. */
   written: string[];
 }
@@ -604,6 +633,7 @@ export async function runScene(options: RunSceneOptions): Promise<RunSceneResult
     // even if narrator-only `intent` changed before re-running `compose`.
     stagesRun: previous?.specHash === specHash ? [...previous.stagesRun] : [],
     characters: [],
+    ...(previous?.draft ? { draft: { ...previous.draft } } : {}),
     updatedAt: now().toISOString(),
   };
   const ran = (stage: SceneStage) => {
@@ -612,15 +642,18 @@ export async function runScene(options: RunSceneOptions): Promise<RunSceneResult
   };
   const finish = (ok: boolean, extra: Partial<RunSceneResult> = {}): RunSceneResult => {
     manifest.characters = spec.characters.map((c) => entries.get(c.name)!);
-    const used = manifest.characters.filter((e) => e.usage);
-    if (used.length) {
-      const inputTokens = used.reduce((n, e) => n + (e.usage!.inputTokens ?? 0), 0);
-      const outputTokens = used.reduce((n, e) => n + (e.usage!.outputTokens ?? 0), 0);
-      const priced = used.every((e) => e.usage!.cost !== undefined);
+    const usages: WriterUsage[] = [
+      ...manifest.characters.filter((e) => e.usage).map((e) => e.usage!),
+      ...(manifest.draft?.usage ? [manifest.draft.usage] : []),
+    ];
+    if (usages.length) {
+      const inputTokens = usages.reduce((n, u) => n + (u.inputTokens ?? 0), 0);
+      const outputTokens = usages.reduce((n, u) => n + (u.outputTokens ?? 0), 0);
+      const priced = usages.every((u) => u.cost !== undefined);
       manifest.totals = {
         inputTokens,
         outputTokens,
-        ...(priced ? { cost: used.reduce((n, e) => n + (e.usage!.cost ?? 0), 0) } : {}),
+        ...(priced ? { cost: usages.reduce((n, u) => n + (u.cost ?? 0), 0) } : {}),
       };
     }
     writeFile(dir, 'manifest.json', JSON.stringify(manifest, null, 2) + '\n', written);
@@ -629,7 +662,8 @@ export async function runScene(options: RunSceneOptions): Promise<RunSceneResult
 
   const charByNorm = new Map(spec.characters.map((c) => [c.name.trim().toLowerCase(), c]));
   const waves = computeWaves(spec.characters);
-  const needBundles = stages.includes('brief') || stages.includes('moves') || options.estimate;
+  const estimateOnlyDraft = Boolean(options.estimate && stages.length === 1 && stages[0] === 'draft');
+  const needBundles = !estimateOnlyDraft && (stages.includes('brief') || stages.includes('moves') || options.estimate);
   const bundles = new Map<string, CharacterBriefPromptBundle>();
   const afterTexts = new Map<string, string>();
 
@@ -676,7 +710,63 @@ export async function runScene(options: RunSceneOptions): Promise<RunSceneResult
   const renderPrompt = (name: string) => renderWriterBriefPrompt(bundles.get(name)!);
   const briefHash = (name: string) => sha(renderPrompt(name));
 
-  // `--estimate`: build all briefs (tolerate unsampled `after` rolls) and price.
+  const drafterSettings = resolveDrafterSettings(u.config, {
+    model: options.model ?? spec.drafter?.model,
+    effort: spec.drafter?.effort as WriterEffort | undefined,
+    priorChapters: spec.drafter?.priorChapters,
+  });
+
+  const loadPriorChapters = (count: number): PriorChapterProse[] => {
+    if (count <= 0) return [];
+    const targetNum = typeof spec.chapter === 'number' ? spec.chapter : Number(String(spec.chapter).trim());
+    if (!Number.isFinite(targetNum)) return [];
+    const needle = spec.story.toLowerCase();
+    const matchedStory = u.engine
+      .getStories()
+      .find((s) => path.basename(s).toLowerCase().includes(needle) || getBookKeyFromDir(s) === needle);
+    if (!matchedStory) return [];
+    return u.engine
+      .loadChapters(matchedStory)
+      .filter((ch) => typeof ch.chapterNum === 'number' && ch.chapterNum < targetNum && ch.body.trim().length > 0)
+      .sort((a, b) => Number(a.chapterNum) - Number(b.chapterNum))
+      .slice(-count)
+      .map((ch) => ({ chapterNum: ch.chapterNum, title: ch.title, body: ch.body }));
+  };
+
+  const buildDraftInput = (bundle: NarratorHandoffBundle): DraftInput => {
+    let writingGuideContent = bundle.writingGuide?.content;
+    if (!writingGuideContent && bundle.writingGuide?.path) {
+      const abs = path.resolve(u.root, bundle.writingGuide.path);
+      if (u.engine.ufs.exists(abs)) {
+        writingGuideContent = u.engine.ufs.readFile(abs).trim();
+      }
+    }
+    return {
+      handoff: bundle,
+      ...(writingGuideContent ? { writingGuideContent } : {}),
+      priorChapters: loadPriorChapters(drafterSettings.priorChapters),
+    };
+  };
+
+  // `--estimate`: price the draft stage (when `--stage draft`) or the moves stage.
+  if (estimateOnlyDraft) {
+    const savedHandoff = readJson<NarratorHandoffBundle>(path.join(dir, 'handoff.json'));
+    if (!savedHandoff) {
+      errors.push('handoff.json is missing. Run the compose stage first.');
+      return finish(false);
+    }
+    let client: WriterClient;
+    try {
+      client = options.drafterClient ?? options.writerClient ?? createWriterClient(drafterSettings.apiKeyEnv);
+    } catch (e: any) {
+      errors.push(e.message);
+      return finish(false);
+    }
+    const draftEstimate = await estimateDraft(client, buildDraftInput(savedHandoff), drafterSettings);
+    manifest.draftEstimate = draftEstimate;
+    return finish(true, { draftEstimate });
+  }
+
   if (options.estimate) {
     for (const c of spec.characters) {
       const afterText = resolveAfterText(c, true) ?? '';
@@ -912,7 +1002,63 @@ export async function runScene(options: RunSceneOptions): Promise<RunSceneResult
     ran('compose');
   }
 
-  return finish(true, handoff ? { handoff } : {});
+  let draft: string | undefined;
+  if (stages.includes('draft')) {
+    const handoffObj = handoff ?? readJson<NarratorHandoffBundle>(path.join(dir, 'handoff.json'));
+    const handoffMdPath = path.join(dir, 'handoff.md');
+    if (!handoffObj || !fs.existsSync(handoffMdPath)) {
+      errors.push('handoff.json or handoff.md is missing. Run the compose stage first.');
+      return finish(false);
+    }
+    const currentHandoffHash = sha(fs.readFileSync(handoffMdPath, 'utf-8'));
+    const draftRel = 'draft.md';
+    const draftAbs = path.join(dir, draftRel);
+
+    if (fs.existsSync(draftAbs)) {
+      if (manifest.draft?.fromHandoffHash && manifest.draft.fromHandoffHash !== currentHandoffHash) {
+        errors.push(
+          `${draftRel} was written from an older handoff. Delete it to draft again, or check it against handoff.md and clear draft.fromHandoffHash in manifest.json.`
+        );
+        return finish(false);
+      }
+      if (!manifest.draft?.fromHandoffHash) {
+        manifest.draft = {
+          ...(manifest.draft ?? {}),
+          fromHandoffHash: currentHandoffHash,
+          source: 'hand',
+        };
+      }
+      draft = fs.readFileSync(draftAbs, 'utf-8');
+    } else {
+      let client: WriterClient;
+      try {
+        client = options.drafterClient ?? options.writerClient ?? createWriterClient(drafterSettings.apiKeyEnv);
+      } catch (e: any) {
+        errors.push(e.message);
+        return finish(false);
+      }
+      const res = await draftSceneProse(client, buildDraftInput(handoffObj), drafterSettings, rules);
+      manifest.draft = {
+        ...(manifest.draft ?? {}),
+        ...(res.model ? { model: res.model } : {}),
+        ...(res.usage ? { usage: res.usage } : {}),
+      };
+      if (!res.ok || !res.draft) {
+        errors.push(res.error ?? 'draft: the drafter failed.');
+        return finish(false);
+      }
+      writeFile(dir, draftRel, res.draft, written);
+      manifest.draft.fromHandoffHash = currentHandoffHash;
+      manifest.draft.source = 'drafter';
+      draft = res.draft;
+    }
+    ran('draft');
+  }
+
+  return finish(true, {
+    ...(handoff ? { handoff } : {}),
+    ...(draft !== undefined ? { draft } : {}),
+  });
 }
 
 /** The book key the briefs used, read back from a moves file. */

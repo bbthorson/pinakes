@@ -82,6 +82,7 @@ export {
   type SceneSpec,
   type SceneStage,
   type SceneManifest,
+  type SceneManifestDraft,
   type SceneManifestEntry,
   type RunSceneOptions,
   type RunSceneResult,
@@ -106,6 +107,20 @@ export {
   type WriterSettings,
   type WriterUsage,
 } from './probabilistic/writer.js';
+export {
+  ESTIMATED_DRAFT_OUTPUT_TOKENS,
+  checkDraftSecrets,
+  draftSceneProse,
+  estimateDraft,
+  renderDraftEstimateMarkdown,
+  renderDraftPrompt,
+  resolveDrafterSettings,
+  type DraftEstimate,
+  type DraftInput,
+  type DraftProseResult,
+  type DrafterSettings,
+  type PriorChapterProse,
+} from './probabilistic/drafter.js';
 
 export interface LintResult {
   diagnostics: Diagnostic[];

@@ -6,7 +6,7 @@ import { Command } from 'commander';
 import path from 'path';
 import fs from 'fs';
 import { initUniverse } from './init.js';
-import { openUniverse, lint, compile, context, proseCheck, renderContextMarkdown, briefBundles, renderCharacterBriefPrompt, sampleBrief, sampleBriefs, sceneRun, runScene, mapLimit, SCENE_STAGES, createWriterClient, estimateMoves, renderEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, collectConstraintRules, renumber, composeNarrator, renderNarratorBundleMarkdown, reviewSlices, renderReviewSliceMarkdown, reviewPrepass, renderMergedFindingsMarkdown, createDecisionScorer, loadCalibrationJsonl, runCalibration, renderCalibrationMarkdown, PinakesMcpServer, TEMPORAL_LENSES, } from './index.js';
+import { openUniverse, lint, compile, context, proseCheck, renderContextMarkdown, briefBundles, renderCharacterBriefPrompt, sampleBrief, sampleBriefs, sceneRun, runScene, mapLimit, SCENE_STAGES, createWriterClient, estimateMoves, renderEstimateMarkdown, renderDraftEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, collectConstraintRules, renumber, composeNarrator, renderNarratorBundleMarkdown, reviewSlices, renderReviewSliceMarkdown, reviewPrepass, renderMergedFindingsMarkdown, createDecisionScorer, loadCalibrationJsonl, runCalibration, renderCalibrationMarkdown, PinakesMcpServer, TEMPORAL_LENSES, } from './index.js';
 // Exit cleanly when downstream pipes close early (e.g. `pinakes review --json | head`).
 process.stdout.on('error', (err) => {
     if (err.code === 'EPIPE')
@@ -392,10 +392,10 @@ addBriefOptions(movesCommand)
 });
 program
     .command('scene <file>')
-    .description('Run a scene file\'s stages (brief, moves, sample, compose), writing each stage\'s files next to it')
+    .description('Run a scene file\'s stages (brief, moves, sample, compose, draft), writing each stage\'s files next to it')
     .option('--stage <stage>', `One stage, or all: ${['all', ...SCENE_STAGES].join(' | ')}`, 'all')
-    .option('--model <id>', 'Writer model for this run (overrides the scene file and pinakes.yaml)')
-    .option('--estimate', 'Build the briefs, then count tokens and price the moves stage; generate nothing')
+    .option('--model <id>', 'Writer/drafter model for this run (overrides the scene file and pinakes.yaml)')
+    .option('--estimate', 'Count tokens and price the moves stage (or draft with --stage draft); generate nothing')
     .option('-r, --root <path>', 'Project root directory', process.cwd())
     .action(async (file, options) => {
     const root = path.resolve(options.root);
@@ -408,7 +408,7 @@ program
         const res = await runScene({
             universe: openUniverse(root),
             scenePath: path.resolve(file),
-            stages: options.estimate ? [] : stage === 'all' ? undefined : [stage],
+            stages: options.estimate ? (stage === 'draft' ? ['draft'] : []) : stage === 'all' ? undefined : [stage],
             estimate: Boolean(options.estimate),
             model: options.model,
         });
@@ -418,9 +418,48 @@ program
             console.error(`Wrote ${w}`);
         if (res.estimate)
             process.stdout.write(renderEstimateMarkdown(res.estimate));
+        if (res.draftEstimate)
+            process.stdout.write(renderDraftEstimateMarkdown(res.draftEstimate));
         if (res.manifest?.totals) {
             const t = res.manifest.totals;
-            console.error(`Writer: ${t.inputTokens} in / ${t.outputTokens} out${t.cost !== undefined ? `, $${t.cost.toFixed(4)}` : ''}`);
+            console.error(`Totals: ${t.inputTokens} in / ${t.outputTokens} out${t.cost !== undefined ? `, $${t.cost.toFixed(4)}` : ''}`);
+        }
+        if (!res.ok) {
+            for (const e of res.errors)
+                console.error(`Error: ${e}`);
+            process.exit(1);
+        }
+    }
+    catch (e) {
+        console.error(`Error: ${e.message}`);
+        process.exit(1);
+    }
+});
+program
+    .command('draft <file>')
+    .description('Draft scene prose (draft.md) from a composed handoff using the blind narrator drafter')
+    .option('--model <id>', 'Drafter model for this run (overrides the scene file and pinakes.yaml)')
+    .option('--estimate', 'Count tokens and price the draft stage; generate nothing')
+    .option('-r, --root <path>', 'Project root directory', process.cwd())
+    .action(async (file, options) => {
+    const root = path.resolve(options.root);
+    try {
+        const res = await runScene({
+            universe: openUniverse(root),
+            scenePath: path.resolve(file),
+            stages: ['draft'],
+            estimate: Boolean(options.estimate),
+            model: options.model,
+        });
+        for (const w of res.warnings)
+            console.error(`Warning: ${w}`);
+        for (const w of res.written)
+            console.error(`Wrote ${w}`);
+        if (res.draftEstimate)
+            process.stdout.write(renderDraftEstimateMarkdown(res.draftEstimate));
+        if (res.manifest?.draft?.usage) {
+            const u = res.manifest.draft.usage;
+            console.error(`Drafter: ${u.inputTokens} in / ${u.outputTokens} out${u.cost !== undefined ? `, $${u.cost.toFixed(4)}` : ''}`);
         }
         if (!res.ok) {
             for (const e of res.errors)
