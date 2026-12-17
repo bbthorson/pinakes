@@ -24,6 +24,7 @@ import { openUniverse, openMemoryUniverse, openInput as open } from './universe.
 export { openUniverse, openMemoryUniverse };
 export { briefBundles, sampleBrief, sampleBriefs, sceneRun, composeNarrator, SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, KNOWS_HEADING, AFTER_HEADING, runScene, mapLimit, loadSceneSpec, characterSlug, } from './probabilistic/scene.js';
 export { MODEL_PRICES, PRICES_CHECKED, ESTIMATED_OUTPUT_TOKENS, MOVES_OUTPUT_SCHEMA, createWriterClient, estimateMoves, priceFor, renderEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, } from './probabilistic/writer.js';
+export { ESTIMATED_DRAFT_OUTPUT_TOKENS, checkDraftSecrets, draftSceneProse, estimateDraft, renderDraftEstimateMarkdown, renderDraftPrompt, resolveDrafterSettings, } from './probabilistic/drafter.js';
 /** Runs every continuity check `pinakes lint` runs. Never writes or deletes anything. */
 export function lint(input) {
     const u = open(input);

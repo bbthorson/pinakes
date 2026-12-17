@@ -564,6 +564,36 @@ export declare const ConfigSchema: z.ZodObject<{
             fallbacks?: boolean | undefined;
             concurrency?: number | undefined;
         }>>;
+        /**
+         * The blind narrator drafter (`pinakes draft` / `pinakes scene --stage draft`).
+         * Sees only the composed handoff, writing guide, and optional prior chapter prose.
+         */
+        drafter: z.ZodDefault<z.ZodObject<{
+            provider: z.ZodDefault<z.ZodEnum<["anthropic"]>>;
+            model: z.ZodDefault<z.ZodString>;
+            effort: z.ZodDefault<z.ZodEnum<["low", "medium", "high", "xhigh", "max"]>>;
+            apiKeyEnv: z.ZodDefault<z.ZodString>;
+            maxTokens: z.ZodDefault<z.ZodNumber>;
+            fallbacks: z.ZodDefault<z.ZodBoolean>;
+            /** Prior chapters in the same book to include for cadence/continuity (0 disables). */
+            priorChapters: z.ZodDefault<z.ZodNumber>;
+        }, "strip", z.ZodTypeAny, {
+            provider: "anthropic";
+            model: string;
+            effort: "low" | "medium" | "high" | "xhigh" | "max";
+            apiKeyEnv: string;
+            maxTokens: number;
+            fallbacks: boolean;
+            priorChapters: number;
+        }, {
+            provider?: "anthropic" | undefined;
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+            apiKeyEnv?: string | undefined;
+            maxTokens?: number | undefined;
+            fallbacks?: boolean | undefined;
+            priorChapters?: number | undefined;
+        }>>;
         escalation: z.ZodDefault<z.ZodObject<{
             lowConfidence: z.ZodDefault<z.ZodNumber>;
             highConfidence: z.ZodDefault<z.ZodNumber>;
@@ -780,6 +810,15 @@ export declare const ConfigSchema: z.ZodObject<{
             fallbacks: boolean;
             concurrency: number;
         };
+        drafter: {
+            provider: "anthropic";
+            model: string;
+            effort: "low" | "medium" | "high" | "xhigh" | "max";
+            apiKeyEnv: string;
+            maxTokens: number;
+            fallbacks: boolean;
+            priorChapters: number;
+        };
         escalation: {
             lowConfidence: number;
             highConfidence: number;
@@ -869,6 +908,15 @@ export declare const ConfigSchema: z.ZodObject<{
             maxTokens?: number | undefined;
             fallbacks?: boolean | undefined;
             concurrency?: number | undefined;
+        } | undefined;
+        drafter?: {
+            provider?: "anthropic" | undefined;
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+            apiKeyEnv?: string | undefined;
+            maxTokens?: number | undefined;
+            fallbacks?: boolean | undefined;
+            priorChapters?: number | undefined;
         } | undefined;
         escalation?: {
             lowConfidence?: number | undefined;
@@ -1042,6 +1090,15 @@ export declare const ConfigSchema: z.ZodObject<{
             fallbacks: boolean;
             concurrency: number;
         };
+        drafter: {
+            provider: "anthropic";
+            model: string;
+            effort: "low" | "medium" | "high" | "xhigh" | "max";
+            apiKeyEnv: string;
+            maxTokens: number;
+            fallbacks: boolean;
+            priorChapters: number;
+        };
         escalation: {
             lowConfidence: number;
             highConfidence: number;
@@ -1202,6 +1259,15 @@ export declare const ConfigSchema: z.ZodObject<{
             maxTokens?: number | undefined;
             fallbacks?: boolean | undefined;
             concurrency?: number | undefined;
+        } | undefined;
+        drafter?: {
+            provider?: "anthropic" | undefined;
+            model?: string | undefined;
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+            apiKeyEnv?: string | undefined;
+            maxTokens?: number | undefined;
+            fallbacks?: boolean | undefined;
+            priorChapters?: number | undefined;
         } | undefined;
         escalation?: {
             lowConfidence?: number | undefined;

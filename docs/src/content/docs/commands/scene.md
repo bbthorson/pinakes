@@ -77,23 +77,24 @@ their physical tell.
 | `moves` | the briefs | `moves/<character>.json`, from the blind writer |
 | `sample` | `moves/` | `rolls/<character>.json`, seeded `book:chapter:date:character:scene[:reroll]` |
 | `compose` | `rolls/`, `intent` | `handoff.md`, `handoff.json` (warns on overlapping physical tells; `writingGuideMode: path` references the guide by path) |
+| `draft` | `handoff.*`, writing guide, prior chapter prose | `draft.md`, from the blind narrator drafter (also runnable via `pinakes draft <scene.yaml>`) |
 
 Every run writes `manifest.json`: the character-facing scene hash (`specHash`),
-the separate `intentHash`, the stages run, and per character the brief hash,
-where the moves came from (`writer` or `hand`), the writer model, tokens, cost
-and the chosen move.
+the separate `intentHash`, the stages run, per-character brief/moves/roll
+provenance, and `draft` provenance (handoff hash, model, tokens, cost).
 
-**Resuming.** A moves file already on disk is kept, so you can write or edit
-moves by hand and the writer isn't called for them. If the brief has changed
-since the moves were written, the `moves` stage fails rather than sample stale
-moves: delete the file to write it again. `compose` refuses rolls drawn for a
+**Resuming.** Moves files and `draft.md` already on disk are kept, so you can
+write or edit them by hand and the API isn't called again. If a brief has
+changed since its moves were written, or `handoff.md` has changed since
+`draft.md` was written, the stage fails closed rather than proceed with stale
+output: delete the file to write it again. `compose` refuses rolls drawn for a
 different scene id.
 
 ## Options
 
 | Option | Required | Default | What it does |
 | --- | --- | --- | --- |
-| `--stage <stage>` |  | `all` | One stage, or all: all \| brief \| moves \| sample \| compose |
-| `--model <id>` |  |  | Writer model for this run (overrides the scene file and pinakes.yaml) |
-| `--estimate` |  |  | Build the briefs, then count tokens and price the moves stage; generate nothing |
+| `--stage <stage>` |  | `all` | One stage, or all: all \| brief \| moves \| sample \| compose \| draft |
+| `--model <id>` |  |  | Writer/drafter model for this run (overrides the scene file and pinakes.yaml) |
+| `--estimate` |  |  | Count tokens and price the moves stage (or draft with `--stage draft`); generate nothing |
 | `-r, --root <path>` |  | current directory | Project root directory |

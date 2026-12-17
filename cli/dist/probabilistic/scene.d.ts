@@ -6,6 +6,7 @@ import { type SampleOutcome } from './sampler.js';
 import { type ComposeNarratorOptions } from './compose.js';
 import { type DecisionScorer } from './scorer.js';
 import { type MovesEstimate, type WriterClient, type WriterUsage } from './writer.js';
+import { type DraftEstimate } from './drafter.js';
 /** Assembles Scene-Mode 3-Move Character Brief prompt bundles with the information firewall enforced. */
 export declare function briefBundles(input: UniverseInput, request: Omit<SceneBriefRequest, 'book'> & {
     book?: string;
@@ -157,6 +158,19 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         model?: string | undefined;
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
     }>>;
+    drafter: z.ZodOptional<z.ZodObject<{
+        model: z.ZodOptional<z.ZodString>;
+        effort: z.ZodOptional<z.ZodEnum<["low", "medium", "high", "xhigh", "max"]>>;
+        priorChapters: z.ZodOptional<z.ZodNumber>;
+    }, "strip", z.ZodTypeAny, {
+        model?: string | undefined;
+        effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        priorChapters?: number | undefined;
+    }, {
+        model?: string | undefined;
+        effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        priorChapters?: number | undefined;
+    }>>;
 }, "strip", z.ZodTypeAny, {
     characters: {
         name: string;
@@ -180,6 +194,11 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     writer?: {
         model?: string | undefined;
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+    } | undefined;
+    drafter?: {
+        model?: string | undefined;
+        effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        priorChapters?: number | undefined;
     } | undefined;
     book?: string | undefined;
     writingGuideMode?: "path" | "embed" | undefined;
@@ -212,6 +231,11 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     writer?: {
         model?: string | undefined;
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+    } | undefined;
+    drafter?: {
+        model?: string | undefined;
+        effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        priorChapters?: number | undefined;
     } | undefined;
     book?: string | undefined;
     writingGuideMode?: "path" | "embed" | undefined;
@@ -245,6 +269,11 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         model?: string | undefined;
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
     } | undefined;
+    drafter?: {
+        model?: string | undefined;
+        effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        priorChapters?: number | undefined;
+    } | undefined;
     book?: string | undefined;
     writingGuideMode?: "path" | "embed" | undefined;
     writingGuide?: string | undefined;
@@ -277,6 +306,11 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         model?: string | undefined;
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
     } | undefined;
+    drafter?: {
+        model?: string | undefined;
+        effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
+        priorChapters?: number | undefined;
+    } | undefined;
     book?: string | undefined;
     writingGuideMode?: "path" | "embed" | undefined;
     writingGuide?: string | undefined;
@@ -287,7 +321,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     intentFile?: string | undefined;
 }>;
 export type SceneSpec = z.infer<typeof SceneSpecSchema>;
-export type SceneStage = 'brief' | 'moves' | 'sample' | 'compose';
+export type SceneStage = 'brief' | 'moves' | 'sample' | 'compose' | 'draft';
 export declare const SCENE_STAGES: readonly SceneStage[];
 /** Heads a character's `knows`, in their brief and their scorer's setup. */
 export declare const KNOWS_HEADING = "Only you know this going in; nobody else in the scene does until you say it:";
@@ -306,6 +340,13 @@ export interface SceneManifestEntry {
     usage?: WriterUsage;
     chosenMoveId?: MoveId;
 }
+export interface SceneManifestDraft {
+    /** Hash of the `handoff.md` the draft was written from (or adopted against). */
+    fromHandoffHash?: string;
+    source?: 'drafter' | 'hand';
+    model?: string;
+    usage?: WriterUsage;
+}
 export interface SceneManifest {
     scene: string;
     /** Hash of the character-facing scene spec (excludes narrator-only `intent`). */
@@ -314,12 +355,14 @@ export interface SceneManifest {
     intentHash?: string;
     stagesRun: SceneStage[];
     characters: SceneManifestEntry[];
+    draft?: SceneManifestDraft;
     totals?: {
         inputTokens: number;
         outputTokens: number;
         cost?: number;
     };
     estimate?: MovesEstimate;
+    draftEstimate?: DraftEstimate;
     updatedAt: string;
 }
 export interface RunSceneOptions {
@@ -327,14 +370,16 @@ export interface RunSceneOptions {
     universe: UniverseInput;
     /** Path to the scene YAML. Outputs go in its directory. */
     scenePath: string;
-    /** Stages to run, in order. Default: all four. */
+    /** Stages to run, in order. Default: all five. */
     stages?: SceneStage[];
-    /** Count tokens and price the moves stage instead of running it. */
+    /** Count tokens and price the moves (or draft, when `--stage draft`) stage instead of running it. */
     estimate?: boolean;
-    /** Overrides the writer model for this run. */
+    /** Overrides the writer/drafter model for this run. */
     model?: string;
     /** Injected writer client (tests); otherwise built from `apiKeyEnv`. */
     writerClient?: WriterClient;
+    /** Injected drafter client (tests); falls back to `writerClient` or `drafter.apiKeyEnv`. */
+    drafterClient?: WriterClient;
     /** Injected scorer (tests); otherwise from the scene file or config. */
     scorer?: DecisionScorer;
     /** Fixed clock for the manifest (tests). */
@@ -346,7 +391,9 @@ export interface RunSceneResult {
     warnings: string[];
     manifest?: SceneManifest;
     handoff?: NarratorHandoffBundle;
+    draft?: string;
     estimate?: MovesEstimate;
+    draftEstimate?: DraftEstimate;
     /** Files written, relative to the scene directory. */
     written: string[];
 }

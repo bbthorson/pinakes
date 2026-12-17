@@ -242,8 +242,8 @@ characters:
         scorer: new pinakes.MockDecisionScorer(),
       });
       assert.equal(res.ok, true, res.errors.join('\n'));
-      assert.equal(creates.length, 2);
-      for (const f of ['briefs/emma.md', 'moves/leo.json', 'rolls/emma.json', 'handoff.md', 'manifest.json']) {
+      assert.equal(creates.length, 3);
+      for (const f of ['briefs/emma.md', 'moves/leo.json', 'rolls/emma.json', 'handoff.md', 'draft.md', 'manifest.json']) {
         assert.ok(fs.existsSync(path.join(dir, f)), f);
       }
       // Leo's brief tells him he isn't in the room; Emma's doesn't.
@@ -256,8 +256,8 @@ characters:
       assert.equal(leo.presence, 'remote');
       assert.equal(leo.physicalTell, '');
       const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf-8'));
-      assert.deepEqual(manifest.stagesRun, ['brief', 'moves', 'sample', 'compose']);
-      assert.equal(manifest.totals.inputTokens, 4000);
+      assert.deepEqual(manifest.stagesRun, ['brief', 'moves', 'sample', 'compose', 'draft']);
+      assert.equal(manifest.totals.inputTokens, 6000);
     } finally {
       cleanup(root);
     }
@@ -331,6 +331,7 @@ characters:
     const dir = path.dirname(scenePath);
     try {
       const { client, creates } = fakeClient();
+      const drafter = fakeClient(() => okReply('Drafted scene prose.'));
       const scored: string[] = [];
       const inner = new pinakes.MockDecisionScorer();
       const scorer: pinakes.DecisionScorer = {
@@ -340,7 +341,7 @@ characters:
           return inner.score(req);
         },
       };
-      const res = await pinakes.runScene({ universe: root, scenePath, writerClient: client, scorer });
+      const res = await pinakes.runScene({ universe: root, scenePath, writerClient: client, drafterClient: drafter.client, scorer });
       assert.equal(res.ok, true, res.errors.join('\n'));
       assert.equal(res.handoff!.intent, SECRET);
       assert.match(fs.readFileSync(path.join(dir, 'handoff.md'), 'utf-8'), /## Author Intent \(Narrator Only\)[\s\S]*INTENT-SENTINEL-7Q/);
@@ -350,6 +351,8 @@ characters:
       assert.ok(creates.length > 0 && scored.length > 0);
       for (const req of creates) assert.doesNotMatch(JSON.stringify(req), /INTENT-SENTINEL/);
       for (const req of scored) assert.doesNotMatch(req, /INTENT-SENTINEL/);
+      assert.equal(drafter.creates.length, 1);
+      assert.match(JSON.stringify(drafter.creates[0]), /INTENT-SENTINEL/);
     } finally {
       cleanup(root);
     }
@@ -620,7 +623,7 @@ characters:
         scorer: new pinakes.MockDecisionScorer(),
       });
       assert.equal(first.ok, true, first.errors.join('; '));
-      assert.deepEqual(first.manifest?.stagesRun, ['brief', 'moves', 'sample', 'compose']);
+      assert.deepEqual(first.manifest?.stagesRun, ['brief', 'moves', 'sample', 'compose', 'draft']);
       const firstSpecHash = first.manifest?.specHash;
       const firstIntentHash = first.manifest?.intentHash;
 
@@ -635,7 +638,7 @@ characters:
       assert.equal(second.ok, true, second.errors.join('; '));
       assert.equal(second.manifest?.specHash, firstSpecHash);
       assert.notEqual(second.manifest?.intentHash, firstIntentHash);
-      assert.deepEqual(second.manifest?.stagesRun, ['brief', 'moves', 'sample', 'compose']);
+      assert.deepEqual(second.manifest?.stagesRun, ['brief', 'moves', 'sample', 'compose', 'draft']);
       assert.match(fs.readFileSync(path.join(dir, 'handoff.md'), 'utf-8'), /Refined intent after reading the draws/);
     } finally {
       cleanup(root);
@@ -804,6 +807,7 @@ characters:
       const res = await pinakes.runScene({
         universe: root,
         scenePath,
+        stages: ['brief', 'moves', 'sample', 'compose'],
         writerClient: fake.client,
         scorer: new pinakes.MockDecisionScorer(),
       });
@@ -857,5 +861,230 @@ Body of chapter 2.
       assert.deepEqual(leoCtx.errors, []);
       assert.equal(leoCtx.bundle?.history.scenes[0]?.summary, undefined);
     });
+  });
+});
+
+describe('Scene Mode 2.5: draft stage', () => {
+  const okProse = (text: string) => ({
+    model: 'claude-opus-5-5',
+    stop_reason: 'end_turn',
+    content: [{ type: 'text', text }],
+    usage: { input_tokens: 5000, output_tokens: 2000 },
+  });
+
+  test('drafts prose from handoff, loads writingGuide even in path mode, includes prior chapter, and firewalls non-POV knows', async () => {
+    const root = makeUniverse({
+      'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }).replace(
+        'Body of chapter 1.',
+        'PRIOR_CHAPTER_CADENCE_SENTINEL: Emma closed the oven door.'
+      ),
+      'lore/guide.md': '# Writing Guide\n\nWRITING_GUIDE_BODY_SENTINEL\n',
+    });
+    try {
+      const dir = path.join(root, 'scenes/ch02-draft');
+      fs.mkdirSync(dir, { recursive: true });
+      const scenePath = path.join(dir, 'scene.yaml');
+      fs.writeFileSync(
+        scenePath,
+        `id: draft-test
+story: 01_book
+chapter: 2
+asOf: "2026-10-01"
+pov: Emma
+setup: Emma and Leo meet at the bar.
+intent: NARRATOR_INTENT_SENTINEL
+writingGuide: lore/guide.md
+writingGuideMode: path
+characters:
+  - name: Emma
+  - name: Leo
+    knows: LEO_PRIVATE_KNOWS_SENTINEL
+`,
+        'utf-8'
+      );
+      const writer = fakeClient();
+      const drafter = fakeClient(() => okProse('Emma slid onto the stool and looked at Leo.'));
+      const res = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        writerClient: writer.client,
+        drafterClient: drafter.client,
+        scorer: new pinakes.MockDecisionScorer(),
+      });
+      assert.equal(res.ok, true, res.errors.join('; '));
+      assert.equal(drafter.creates.length, 1);
+      const draftPrompt = String(drafter.creates[0].messages?.[0]?.content ?? '');
+      // Sees intent, writing guide body (even though handoff used path mode), and prior chapter prose.
+      assert.match(draftPrompt, /NARRATOR_INTENT_SENTINEL/);
+      assert.match(draftPrompt, /WRITING_GUIDE_BODY_SENTINEL/);
+      assert.match(draftPrompt, /PRIOR_CHAPTER_CADENCE_SENTINEL/);
+      // Never sees non-POV `knows`.
+      assert.doesNotMatch(draftPrompt, /LEO_PRIVATE_KNOWS_SENTINEL/);
+      assert.equal(fs.readFileSync(path.join(dir, 'draft.md'), 'utf-8'), 'Emma slid onto the stool and looked at Leo.\n');
+      assert.equal(res.manifest?.draft?.source, 'drafter');
+      assert.equal(res.manifest?.draft?.model, 'claude-opus-5-5');
+      assert.equal(res.manifest?.draft?.usage?.outputTokens, 2000);
+      assert.deepEqual(res.manifest?.stagesRun, ['brief', 'moves', 'sample', 'compose', 'draft']);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('preserves draft.md on disk and fails closed if handoff.md changed since drafting', async () => {
+    const root = makeUniverse({
+      'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+    });
+    try {
+      const dir = path.join(root, 'scenes/ch02-resume');
+      fs.mkdirSync(dir, { recursive: true });
+      const scenePath = path.join(dir, 'scene.yaml');
+      fs.writeFileSync(
+        scenePath,
+        `id: resume
+story: 01_book
+chapter: 2
+asOf: "2026-10-01"
+pov: Emma
+setup: Emma enters the bar.
+intent: First intent.
+characters:
+  - name: Emma
+`,
+        'utf-8'
+      );
+      const drafter = fakeClient(() => okProse('First draft.'));
+      const first = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        writerClient: fakeClient().client,
+        drafterClient: drafter.client,
+        scorer: new pinakes.MockDecisionScorer(),
+      });
+      assert.equal(first.ok, true, first.errors.join('; '));
+
+      // Running draft again keeps draft.md without calling the API.
+      const noCall = fakeClient(() => {
+        throw new Error('drafter should not be called');
+      });
+      const second = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        stages: ['draft'],
+        drafterClient: noCall.client,
+      });
+      assert.equal(second.ok, true, second.errors.join('; '));
+      assert.equal(noCall.creates.length, 0);
+
+      // Updating intent + recomposing invalidates draft.md until deleted.
+      fs.writeFileSync(scenePath, fs.readFileSync(scenePath, 'utf-8').replace('First intent.', 'Updated intent.'));
+      const recomposed = await pinakes.runScene({ universe: root, scenePath, stages: ['compose'] });
+      assert.equal(recomposed.ok, true, recomposed.errors.join('; '));
+      const stale = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        stages: ['draft'],
+        drafterClient: noCall.client,
+      });
+      assert.equal(stale.ok, false);
+      assert.match(stale.errors.join('\n'), /older handoff/);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('fails closed if drafted prose leaks an active held secret', async () => {
+    const root = makeUniverse({
+      'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+    });
+    appendConfig(
+      root,
+      `probabilistic:
+  heldSecrets:
+    - id: emma-secret
+      description: "Emma's secret side gig"
+      terms: ["OnlyFans"]
+`
+    );
+    try {
+      const dir = path.join(root, 'scenes/ch02-leak');
+      fs.mkdirSync(dir, { recursive: true });
+      const scenePath = path.join(dir, 'scene.yaml');
+      fs.writeFileSync(
+        scenePath,
+        `id: leak
+story: 01_book
+chapter: 2
+asOf: "2026-10-01"
+pov: Emma
+setup: Emma enters the bar.
+characters:
+  - name: Emma
+`,
+        'utf-8'
+      );
+      const drafter = fakeClient(() => okProse('Emma casually mentioned her OnlyFans to the bartender.'));
+      const res = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        writerClient: fakeClient().client,
+        drafterClient: drafter.client,
+        scorer: new pinakes.MockDecisionScorer(),
+      });
+      assert.equal(res.ok, false);
+      assert.match(res.errors.join('\n'), /matched active held-secret/);
+      assert.equal(fs.existsSync(path.join(dir, 'draft.md')), false);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('estimates draft cost with --stage draft --estimate without calling messages.create', async () => {
+    const root = makeUniverse({
+      'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+    });
+    try {
+      const dir = path.join(root, 'scenes/ch02-est');
+      fs.mkdirSync(dir, { recursive: true });
+      const scenePath = path.join(dir, 'scene.yaml');
+      fs.writeFileSync(
+        scenePath,
+        `id: est
+story: 01_book
+chapter: 2
+asOf: "2026-10-01"
+pov: Emma
+setup: Emma enters the bar.
+characters:
+  - name: Emma
+`,
+        'utf-8'
+      );
+      const prep = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        stages: ['brief', 'moves', 'sample', 'compose'],
+        writerClient: fakeClient().client,
+        scorer: new pinakes.MockDecisionScorer(),
+      });
+      assert.equal(prep.ok, true, prep.errors.join('; '));
+
+      const estClient = fakeClient(() => {
+        throw new Error('should not generate during estimate');
+      });
+      const est = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        stages: ['draft'],
+        estimate: true,
+        drafterClient: estClient.client,
+      });
+      assert.equal(est.ok, true, est.errors.join('; '));
+      assert.equal(estClient.creates.length, 0);
+      assert.equal(estClient.counts.length, 1);
+      assert.equal(est.draftEstimate?.inputTokens, 1000);
+      assert.equal(est.draftEstimate?.outputTokens, pinakes.ESTIMATED_DRAFT_OUTPUT_TOKENS);
+    } finally {
+      cleanup(root);
+    }
   });
 });
