@@ -18,6 +18,7 @@ import { buildContext, renderMarkdown, type ContextBundle, type CodexSection } f
 import { buildProseReports, type ProseReport } from './prose/check.js';
 import { computeAffectState, type AffectState, type AffectTraitProblem } from './compiler/affect-dynamics.js';
 import { isCalendarDate } from './linter/stretches.js';
+import { resolveStory } from './stories.js';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { initUniverse, type InitResult } from './init.js';
@@ -615,14 +616,9 @@ export async function reviewPrepass(
   if (errors.length || slices.length === 0) return { errors };
 
   const slice = slices[0];
-  const storyDir = u.engine
-    .getStories()
-    .find(
-      (s) =>
-        path.basename(s).toLowerCase().includes(options.story.toLowerCase()) ||
-        getBookKeyFromDir(s) === options.story.toLowerCase()
-    );
-  const allChapters = storyDir ? u.engine.loadChapters(storyDir) : [];
+  const found = resolveStory(u.engine, options.story);
+  if ('error' in found) return { errors: [found.error] };
+  const allChapters = u.engine.loadChapters(found.dir);
   const targetIdx = allChapters.findIndex((c) => String(c.chapterNum) === String(options.chapter));
   const ch = targetIdx >= 0 ? allChapters[targetIdx] : undefined;
   if (!ch) return { errors: [`Could not load chapter body for ${options.story} ch ${options.chapter}.`] };

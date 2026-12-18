@@ -1,4 +1,5 @@
 import path from 'path';
+import { matchStories, resolveStory } from '../stories.js';
 import { isCalendarDate } from '../linter/stretches.js';
 import { namesUnendedChapter } from './chapter-refs.js';
 import { daysBetween, formatAffectPromptInjection, getBehavioralDirectives } from '../compiler/affect.js';
@@ -94,14 +95,10 @@ function chapterHorizon(engine, story, chapter) {
         return { error: `chapter must be a whole number to cut the bundle by chapter; got '${chapter}'.` };
     if (!story)
         return { error: `a chapter horizon (chapter ${n}) needs the story it belongs to.` };
-    const needle = story.toLowerCase();
-    const matches = engine
-        .getStories()
-        .filter((s) => path.basename(s).toLowerCase().includes(needle) || bookKeyOf(s) === needle);
-    if (matches.length !== 1) {
-        return { error: `story '${story}' must match exactly one story directory to cut by chapter; it matched ${matches.length}.` };
-    }
-    return { book: bookKeyOf(matches[0]), chapter: n };
+    const found = resolveStory(engine, story);
+    if ('error' in found)
+        return { error: `${found.error} Cutting by chapter needs exactly one.` };
+    return { book: bookKeyOf(found.dir), chapter: n };
 }
 function parseChapterRef(ref) {
     const m = String(ref ?? '').match(/^(.*)#ch(\d+)$/);
@@ -177,10 +174,7 @@ export function buildContext(root, config, registry, engine, records, characterN
         records = records.filter((r) => !beyondHorizon(r, NS, horizon));
     }
     else if (options.story) {
-        const needle = options.story.toLowerCase();
-        const matches = engine
-            .getStories()
-            .filter((s) => path.basename(s).toLowerCase().includes(needle) || bookKeyOf(s) === needle);
+        const matches = matchStories(engine, options.story);
         if (matches.length === 1)
             currentBook = bookKeyOf(matches[0]);
     }
@@ -233,8 +227,7 @@ export function buildContext(root, config, registry, engine, records, characterN
     if (!sourceScope) {
         let candidateStories = engine.getStories();
         if (options.story) {
-            const needle = options.story.toLowerCase();
-            candidateStories = candidateStories.filter((s) => path.basename(s).toLowerCase().includes(needle) || bookKeyOf(s) === needle);
+            candidateStories = matchStories(engine, options.story);
             if (candidateStories.length === 0) {
                 errors.push(`--story '${options.story}' did not match any story directory.`);
             }

@@ -5,6 +5,8 @@
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { appendConfig, chapter, readJson, run, withUniverse } from './helpers.ts';
 
 const CH1 = 'stories/01_book/chapters/01_one.md';
@@ -288,5 +290,39 @@ describe('custom rules', () => {
       assert.equal(status, 1);
       assert.match(output, /\[registers\] 🔴 ERROR/);
     });
+  });
+});
+
+describe('one rule for which story a --story value names', () => {
+  const twoBooks = {
+    'stories/02_book/chapters/01_one.md': chapter({ num: 1, date: '2026-11-01' }),
+  };
+
+  // renumber took the first directory containing the value, so `-s book`
+  // renamed 01_book's chapters when 02_book was just as good a match.
+  test('renumber refuses a value that matches two stories and renames nothing', () => {
+    withUniverse(twoBooks, (root) => {
+      const res = run(root, 'renumber', '-s', 'book', '--from', '1', '--delta', '+1');
+      assert.equal(res.status, 1, res.output);
+      assert.match(res.output, /matches more than one story directory \(01_book, 02_book\)/);
+      assert.ok(fs.existsSync(path.join(root, 'stories/01_book/chapters/01_one.md')));
+      assert.ok(fs.existsSync(path.join(root, 'stories/02_book/chapters/01_one.md')));
+    });
+  });
+
+  // context cut by chapter counted substring matches, so `kitchen` matched both
+  // kitchen and kitchen_sequel and a brief for that story could not be built.
+  test('an exact directory name wins over a substring when cutting context by chapter', () => {
+    withUniverse(
+      {
+        'stories/01_book/chapters/01_one.md': null,
+        'stories/kitchen/chapters/01_one.md': chapter({ num: 1, date: '2026-10-01' }),
+        'stories/kitchen_sequel/chapters/01_one.md': chapter({ num: 1, date: '2026-11-01' }),
+      },
+      (root) => {
+        const res = run(root, 'context', 'Emma', '--as-of', '2026-10-02', '-s', 'kitchen', '-c', '2');
+        assert.equal(res.status, 0, res.output);
+      }
+    );
   });
 });

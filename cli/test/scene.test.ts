@@ -1152,7 +1152,7 @@ characters:
       const drafter = noCall();
       const res = await pinakes.runScene({ universe: root, scenePath, stages: ['draft'], drafterClient: drafter.client });
       assert.equal(res.ok, false);
-      assert.match(res.errors.join('\n'), /no story matches '01_bok'/);
+      assert.match(res.errors.join('\n'), /story '01_bok' did not match any story directory/);
       assert.equal(drafter.creates.length, 0);
       assert.equal(fs.existsSync(path.join(dir, 'draft.md')), false);
 
@@ -1164,7 +1164,7 @@ characters:
         drafterClient: drafter.client,
       });
       assert.equal(est.ok, false);
-      assert.match(est.errors.join('\n'), /no story matches/);
+      assert.match(est.errors.join('\n'), /did not match any story directory/);
     } finally {
       cleanup(root);
     }

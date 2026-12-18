@@ -15,6 +15,7 @@ import { buildContext, renderMarkdown } from './context/bundle.js';
 import { buildProseReports } from './prose/check.js';
 import { computeAffectState } from './compiler/affect-dynamics.js';
 import { isCalendarDate } from './linter/stretches.js';
+import { resolveStory } from './stories.js';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { initUniverse } from './init.js';
@@ -134,7 +135,7 @@ export function affectStateAt(input, character, asOf) {
     return { state, errors: problems.map((p) => `${p.file}: ${p.message}`) };
 }
 // ------------------------------------------------------------------ probabilistic & review layer
-import { buildFirstAppearanceLedgerFromEngine, filterLedgerBeforeChapter, getBookKeyFromDir, renderFirstAppearancesMarkdown, } from './compiler/first-appearances.js';
+import { buildFirstAppearanceLedgerFromEngine, filterLedgerBeforeChapter, renderFirstAppearancesMarkdown, } from './compiler/first-appearances.js';
 import { CharacterBriefSchema, CharacterMoveSchema, MoveIdSchema, ReasoningEffortSchema, } from './probabilistic/schemas.js';
 import { THREE_MOVE_BRIEF_CONTRACT, MOVES_ONLY_BRIEF_CONTRACT, collectConstraintRules, evaluateDeterministicMask, isConstraintActive, renderCharacterBriefPrompt, renderWriterBriefPrompt, resolveBriefRoute, } from './probabilistic/brief.js';
 import { MOVE_IDS, computeSeed, sampleCharacterMove, } from './probabilistic/sampler.js';
@@ -191,11 +192,10 @@ export async function reviewPrepass(input, options) {
     if (errors.length || slices.length === 0)
         return { errors };
     const slice = slices[0];
-    const storyDir = u.engine
-        .getStories()
-        .find((s) => path.basename(s).toLowerCase().includes(options.story.toLowerCase()) ||
-        getBookKeyFromDir(s) === options.story.toLowerCase());
-    const allChapters = storyDir ? u.engine.loadChapters(storyDir) : [];
+    const found = resolveStory(u.engine, options.story);
+    if ('error' in found)
+        return { errors: [found.error] };
+    const allChapters = u.engine.loadChapters(found.dir);
     const targetIdx = allChapters.findIndex((c) => String(c.chapterNum) === String(options.chapter));
     const ch = targetIdx >= 0 ? allChapters[targetIdx] : undefined;
     if (!ch)

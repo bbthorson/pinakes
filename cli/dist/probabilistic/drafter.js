@@ -10,7 +10,7 @@
  * active `heldSecrets` / `doNotReveal` leak in the prose is an error.
  */
 import path from 'path';
-import { getBookKeyFromDir } from '../compiler/first-appearances.js';
+import { resolveStory } from '../stories.js';
 import { openInput as open } from '../universe.js';
 import { renderNarratorBundleMarkdown } from './compose.js';
 import { collectConstraintRules, isConstraintActive } from './brief.js';
@@ -206,27 +206,6 @@ export function renderDraftEstimateMarkdown(est) {
     ].join('\n') + '\n';
 }
 /**
- * Finds the one story a drafter request names. An exact directory name or
- * book key wins; otherwise a substring must match exactly one story, because
- * `book1` also matches `book10` and the drafter would then imitate the wrong
- * book's prose without anyone knowing.
- */
-function matchDraftStory(u, needle) {
-    const n = needle.trim().toLowerCase();
-    const stories = u.engine.getStories();
-    const exact = stories.filter((s) => path.basename(s).toLowerCase() === n || getBookKeyFromDir(s) === n);
-    if (exact.length === 1)
-        return { dir: exact[0] };
-    const loose = exact.length ? exact : stories.filter((s) => path.basename(s).toLowerCase().includes(n));
-    if (loose.length === 1)
-        return { dir: loose[0] };
-    if (!loose.length)
-        return { error: `draft: no story matches '${needle}', so its prior chapters can't be sent. Fix the story, or set priorChapters to 0.` };
-    return {
-        error: `draft: '${needle}' matches more than one story (${loose.map((s) => path.basename(s)).join(', ')}). Name the story directory or book key exactly.`,
-    };
-}
-/**
  * Builds what the drafter sees: the handoff, the writing guide's full text,
  * and the prior chapters' prose. Shared by the scene file's draft stage and
  * `draftScene`, so both send the same thing.
@@ -265,9 +244,9 @@ export function prepareDraftInput(input, handoff, options) {
             errors.push(`draft: prior chapters were asked for, but chapter '${chapterRaw ?? ''}' isn't a number. Set priorChapters to 0 to draft without them.`);
         }
         else {
-            const matched = matchDraftStory(u, storyName);
-            if (matched.error) {
-                errors.push(matched.error);
+            const matched = resolveStory(u.engine, storyName);
+            if ('error' in matched) {
+                errors.push(`draft: ${matched.error} Its prior chapters can't be sent; fix the story, or set priorChapters to 0.`);
             }
             else {
                 const earlier = u.engine

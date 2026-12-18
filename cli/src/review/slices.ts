@@ -12,6 +12,7 @@
  * 6. `forward-long`:   target chapter + series_arcs + series_plan
  */
 import path from 'path';
+import { resolveStory } from '../stories.js';
 import type { UniverseFS } from '../fs.js';
 import type { Config } from '../config.js';
 import type { Registry } from '../registry/entities.js';
@@ -93,15 +94,6 @@ export function numberLines(text: string): string {
     .split(/\r?\n/)
     .map((line, i) => `L${i + 1}: ${line}`)
     .join('\n');
-}
-
-function resolveStoryDir(engine: LinterEngine, story: string): string | undefined {
-  const needle = story.toLowerCase();
-  const stories = engine.getStories();
-  return (
-    stories.find((s) => path.basename(s).toLowerCase() === needle || getBookKeyFromDir(s) === needle) ??
-    stories.find((s) => path.basename(s).toLowerCase().includes(needle))
-  );
 }
 
 function readOptionalFile(
@@ -210,10 +202,9 @@ export function buildReviewSlices(
   options: BuildReviewSlicesOptions
 ): BuildReviewSlicesResult {
   const errors: string[] = [];
-  const storyDir = resolveStoryDir(engine, options.story);
-  if (!storyDir) {
-    return { slices: [], errors: [`Story '${options.story}' did not match any story directory.`] };
-  }
+  const found = resolveStory(engine, options.story);
+  if ('error' in found) return { slices: [], errors: [found.error] };
+  const storyDir = found.dir;
 
   const book = getBookKeyFromDir(storyDir);
   const storyRel = path.relative(root, storyDir);

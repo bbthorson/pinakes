@@ -10,6 +10,7 @@ import YAML from 'yaml';
 import { z } from 'zod';
 import { compileProject } from '../compiler/atproto.js';
 import { getBookKeyFromDir } from '../compiler/first-appearances.js';
+import { resolveStory } from '../stories.js';
 import { buildContext, renderMarkdown } from '../context/bundle.js';
 import { openInput as open } from '../universe.js';
 import { CharacterBriefSchema, } from './schemas.js';
@@ -22,12 +23,13 @@ import { draftSceneProse, estimateDraft, resolveDrafterSettings, prepareDraftInp
 /** Assembles Scene-Mode 3-Move Character Brief prompt bundles with the information firewall enforced. */
 export function briefBundles(input, request) {
     const u = open(input);
+    // The book key goes into every sampler seed, so a story that names no book,
+    // or two, must not quietly label the brief with the raw value or the first hit.
+    const found = resolveStory(u.engine, request.story);
+    if ('error' in found)
+        return { bundles: [], errors: [found.error] };
     const { records } = compileProject(u.root, u.config, u.registry, u.engine, { write: false });
-    const needle = request.story.toLowerCase();
-    const matchedStory = u.engine
-        .getStories()
-        .find((s) => path.basename(s).toLowerCase().includes(needle) || getBookKeyFromDir(s) === needle);
-    const book = request.book ?? (matchedStory ? getBookKeyFromDir(matchedStory) : request.story);
+    const book = request.book ?? getBookKeyFromDir(found.dir);
     return buildSceneBriefBundles(u.root, u.config, u.registry, u.engine, records, { ...request, book });
 }
 /**

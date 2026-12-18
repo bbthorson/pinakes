@@ -37,8 +37,8 @@ writes no `draft.md`, when:
 - `handoff.json` or `handoff.md` is missing (run the compose stage first);
 - the handoff names a writing guide that can't be read;
 - prior chapters are asked for but can't be found: the scene's `story` matches
-  no story, or more than one (an exact directory name or book key wins over a
-  substring, so `book1` is never mistaken for `book10`), or `chapter` isn't a
+  no story, or more than one (see [how `--story` is
+  matched](/pinakes/commands/brief/#how---story-is-matched)), or `chapter` isn't a
   number. Set `priorChapters: 0` to draft without them;
 - the key variable (`probabilistic.drafter.apiKeyEnv`, default
   `ANTHROPIC_API_KEY`) is unset;
