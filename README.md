@@ -32,7 +32,8 @@ FAIL — pinakes found errors.
 On top of the deterministic core, Pinakes includes an optional probabilistic Scene-Mode writing pipeline, an Author-Mode six-lens review board, and a firewall-enforced MCP server (local stdio and hosted Cloudflare Worker):
 
 ```sh
-pinakes scene scenes/ch06-hall/scene.yaml                                  # one scene file: brief -> moves -> sample -> compose, resumable
+pinakes scene scenes/ch06-hall/scene.yaml                                  # one scene file: brief -> moves -> sample -> compose -> draft, resumable
+pinakes draft scenes/ch06-hall/scene.yaml --estimate                       # blind narrator drafter: composed handoff -> draft.md; price it first
 pinakes brief -s book2 -c 6 --as-of 2026-10-12 --characters "Emma,Marta"   # firewalled 3-move brief prompts (with registry fallback)
 pinakes moves -s book2 -c 6 --as-of 2026-10-12 --characters "Emma,Marta" --estimate   # blind move writer (sees only the brief); price it first
 pinakes sample -b briefs/ --scorer clef --log rolls/                       # Clef scoring + doNotReveal mask + SHA-256 draw (file, array, or dir)
@@ -51,9 +52,10 @@ For agents and services off the author's machine, [`worker/`](worker/) provides 
 
 * **[Concepts](docs/src/content/docs/concepts.md)**: where the name comes from, the Golden Rule, and the inward and outward layers
 * **[Getting started](docs/src/content/docs/getting-started.md)**: installing, `pinakes init`, and the directory layout
-* **Commands**: [`init`](docs/src/content/docs/commands/init.md), [`lint`](docs/src/content/docs/commands/lint.md), [`compile`](docs/src/content/docs/commands/compile.md), [`prose-check`](docs/src/content/docs/commands/prose-check.md), [`context`](docs/src/content/docs/commands/context.md), [`renumber`](docs/src/content/docs/commands/renumber.md), [`scene`](docs/src/content/docs/commands/scene.md), [`brief`](docs/src/content/docs/commands/brief.md), [`moves`](docs/src/content/docs/commands/moves.md), [`sample`](docs/src/content/docs/commands/sample.md), [`compose`](docs/src/content/docs/commands/compose.md), [`scene-run`](docs/src/content/docs/commands/scene-run.md), [`review`](docs/src/content/docs/commands/review.md), [`calibrate`](docs/src/content/docs/commands/calibrate.md), [`mcp`](docs/src/content/docs/commands/mcp.md)
+* **Commands**: [`init`](docs/src/content/docs/commands/init.md), [`lint`](docs/src/content/docs/commands/lint.md), [`compile`](docs/src/content/docs/commands/compile.md), [`prose-check`](docs/src/content/docs/commands/prose-check.md), [`context`](docs/src/content/docs/commands/context.md), [`renumber`](docs/src/content/docs/commands/renumber.md), [`scene`](docs/src/content/docs/commands/scene.md) (and its `draft` stage), [`brief`](docs/src/content/docs/commands/brief.md), [`moves`](docs/src/content/docs/commands/moves.md), [`sample`](docs/src/content/docs/commands/sample.md), [`compose`](docs/src/content/docs/commands/compose.md), [`scene-run`](docs/src/content/docs/commands/scene-run.md), [`review`](docs/src/content/docs/commands/review.md), [`calibrate`](docs/src/content/docs/commands/calibrate.md), [`mcp`](docs/src/content/docs/commands/mcp.md)
 * **[Using Pinakes as a library](docs/src/content/docs/library.md)**: `import { lint, openMemoryUniverse, PinakesMcpServer } from '@bbthorson/pinakes'`
-* **[Guides](docs/src/content/docs/guides.md)**: [record types](docs/src/content/docs/record-types.md), [prose to records](docs/src/content/docs/prose-to-records.md), [continuity and drift](docs/src/content/docs/continuity-and-drift.md), [prose triage](docs/src/content/docs/prose-triage.md), [probabilistic writing & review](docs/src/content/docs/probabilistic-layer.md), and [MCP & Cloudflare Workers](docs/src/content/docs/mcp-and-cloudflare.md)
+* **[Guides](docs/src/content/docs/guides.md)**: [record types](docs/src/content/docs/record-types.md), [prose to records](docs/src/content/docs/prose-to-records.md), [continuity and drift](docs/src/content/docs/continuity-and-drift.md), [prose triage](docs/src/content/docs/prose-triage.md), [affect](docs/src/content/docs/affect-simulation.md), [probabilistic writing & review](docs/src/content/docs/probabilistic-layer.md), and [MCP & Cloudflare Workers](docs/src/content/docs/mcp-and-cloudflare.md)
+* **[Record browser demo](docs/src/content/docs/demo.mdx)**: the records `compile` emits for a sample universe, browsable in the docs site
 
 ## Developing
 
