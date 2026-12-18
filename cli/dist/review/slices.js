@@ -12,7 +12,8 @@
  * 6. `forward-long`:   target chapter + series_arcs + series_plan
  */
 import path from 'path';
-import { buildFirstAppearanceLedgerFromEngine, filterLedgerBeforeChapter, getBookKeyFromDir, renderFirstAppearancesMarkdown, } from '../compiler/first-appearances.js';
+import { getBookKeyFromDir, resolveStory } from '../stories.js';
+import { buildFirstAppearanceLedgerFromEngine, filterLedgerBeforeChapter, renderFirstAppearancesMarkdown, } from '../compiler/first-appearances.js';
 export const TEMPORAL_LENSES = [
     'backward-short',
     'backward-mid',
@@ -35,12 +36,6 @@ export function numberLines(text) {
         .split(/\r?\n/)
         .map((line, i) => `L${i + 1}: ${line}`)
         .join('\n');
-}
-function resolveStoryDir(engine, story) {
-    const needle = story.toLowerCase();
-    const stories = engine.getStories();
-    return (stories.find((s) => path.basename(s).toLowerCase() === needle || getBookKeyFromDir(s) === needle) ??
-        stories.find((s) => path.basename(s).toLowerCase().includes(needle)));
 }
 function readOptionalFile(root, ufs, candidates, label, documents, missingInputs, configuredExplicitly) {
     for (const rel of candidates) {
@@ -129,10 +124,10 @@ function expandPathTemplate(template, storyRel, bookKey) {
 }
 export function buildReviewSlices(root, config, registry, engine, records, options) {
     const errors = [];
-    const storyDir = resolveStoryDir(engine, options.story);
-    if (!storyDir) {
-        return { slices: [], errors: [`Story '${options.story}' did not match any story directory.`] };
-    }
+    const found = resolveStory(engine, options.story);
+    if ('error' in found)
+        return { slices: [], errors: [found.error] };
+    const storyDir = found.dir;
     const book = getBookKeyFromDir(storyDir);
     const storyRel = path.relative(root, storyDir);
     const chapters = engine.loadChapters(storyDir);

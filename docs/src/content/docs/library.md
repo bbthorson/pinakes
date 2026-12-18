@@ -48,11 +48,14 @@ Each command has its function, taking the same universe (or root path) first:
 
 | Function | Command | Returns |
 | --- | --- | --- |
+| `init(dest, { templateDir? })` | [`init`](/pinakes/commands/init/) | The files created, or the conflicts that stopped it writing anything; throws if `dest` is a file |
 | `firstAppearances(universe)` | — | The first-appearance ledger `compile` writes to `records/series/entity_first_appearances.json` |
 | `briefBundles(universe, request)` | [`brief`](/pinakes/commands/brief/) | One prompt bundle per character, firewall enforced |
 | `sampleBrief(universe, brief, options)` / `sampleBriefs(...)` | [`sample`](/pinakes/commands/sample/) | The winning move and its roll log; async, since a scorer may be called |
 | `composeNarrator(universe, options)` | [`compose`](/pinakes/commands/compose/) | The POV-locked narrator handoff |
 | `sceneRun(universe, briefs, options)` | [`scene-run`](/pinakes/commands/scene-run/) | Both of the above in one call |
+| `runScene({ universe, scenePath, ... })` | [`scene`](/pinakes/commands/scene/) | Runs a scene file's stages, writing their files next to it (async) |
+| `draftScene(universe, { handoff, ... })` | [`draft`](/pinakes/commands/draft/) | The drafted prose from a handoff, or its estimate; writes nothing (async) |
 | `reviewSlices(universe, options)` / `reviewPrepass(universe, options)` | [`review`](/pinakes/commands/review/) | The six lenses' slices, or the pre-pass report (async) |
 | `renumber(universe, options)` | [`renumber`](/pinakes/commands/renumber/) | The renames and the stale references; writes unless `dryRun` |
 

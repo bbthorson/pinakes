@@ -34,3 +34,13 @@ day. The detail is in
 | `-r, --root <path>` |  | current directory | Project root directory |
 | `--json` |  |  | Emit bundles as JSON instead of Markdown |
 | `-o, --out <dir>` |  |  | Write one file per character into this directory |
+
+## How `--story` is matched
+
+Every command that takes a story (`brief`, `moves`, `context -c`, `review`,
+`renumber`, a scene file's `story:` and the drafter) matches it the same way.
+An exact directory name (`01_book`) or book key (`book1`) wins. Otherwise the
+value is matched against directory names as a substring, and it must match
+exactly one: `kitchen` alongside `kitchen_sequel` picks `kitchen`, but `book`
+alongside `01_book` and `02_book` is refused rather than guessed. `prose-check
+--story` is a filter, so there it may match several.

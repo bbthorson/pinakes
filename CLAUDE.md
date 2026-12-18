@@ -16,8 +16,9 @@ authors; this file covers working on the code.
   strips the types itself, so they are never compiled; `test/tsconfig.json`
   only type-checks them.
 - `worker/` — hosted Cloudflare Worker MCP server (`/mcp/scene` & `/mcp/author`),
-  GitHub-to-R2 snapshot sync, OAuth 2.1 + allowlist / Bearer auth, and native
-  Workers AI Clef binding.
+  GitHub-to-R2 snapshot sync, AT Protocol service-auth (a JWT from a DID on a
+  per-endpoint allowlist; no OAuth, no static token), and native Workers AI
+  Clef binding.
 - `template/` — the starter universe `pinakes init` copies. The build copies it
   into `cli/dist/template/`; edit `template/`, not the copy.
 - `docs/` — the documentation site (Astro Starlight, deployed to GitHub Pages by
@@ -44,8 +45,11 @@ npm test        # build, type-check the tests, then run cli/test/**/*.test.ts
   npm copy from it (`cli/scripts/sync-readme.mjs`), making links absolute.
 - **The build copies `template/` but never deletes from `dist/template/`.** If
   you remove a template file, remove its copy under `cli/dist/template/` too.
-- **A new or changed rule is documented in two places:** the rules table in
-  `docs/continuity-and-drift.md` and "Built-in checks" in `docs/commands/lint.md`.
+- **A new per-story rule is a module in `cli/src/linter/rules/`,** listed in
+  `STORY_RULES` there, with its default severity in `DEFAULT_RULES` in
+  `config.ts`. A new or changed rule is documented in two places: the rules
+  table in `docs/continuity-and-drift.md` and "Built-in checks" in
+  `docs/commands/lint.md`.
 - **The record browser demo (`docs/demo.md`) reads committed data.** After a
   change to what `compile` emits, rebuild the CLI and run
   `cd docs && npm run sync-demo -- <path-to-supper_club_secrets>` to regenerate

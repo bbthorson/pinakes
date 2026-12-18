@@ -130,6 +130,10 @@ export declare class LinterEngine {
      *   place its accounts come from, not two that can disagree.
      */
     identityDiagnostics(): Diagnostic[];
+    /**
+     * Every per-story continuity rule (linter/rules/), plus the registry,
+     * identity and frontmatter checks the engine owns. Stretch, affect and
+     * codex-time findings need compiled records; `lint()` in index.ts adds them.
+     */
     lint(): Diagnostic[];
-    private checkEntity;
 }

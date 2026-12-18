@@ -11,7 +11,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { getBookKeyFromDir } from './compiler/first-appearances.js';
+import { resolveStory } from './stories.js';
 const ONES = [
     '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
     'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',
@@ -226,13 +226,12 @@ export function renumberChapters(projectRoot, engine, options) {
     if (!Number.isInteger(delta) || delta === 0) {
         throw new Error(`--delta must be a non-zero integer (e.g. +1 or -1); got '${delta}'.`);
     }
-    const needle = story.toLowerCase();
-    const stories = engine.getStories();
-    const storyDir = stories.find((s) => path.basename(s).toLowerCase() === needle || getBookKeyFromDir(s) === needle) ??
-        stories.find((s) => path.basename(s).toLowerCase().includes(needle));
-    if (!storyDir) {
-        throw new Error(`Story '${story}' did not match any story directory.`);
-    }
+    // Renumber renames files: a loose match picking the wrong book would be the
+    // worst possible silent pass, so an ambiguous value is refused.
+    const found = resolveStory(engine, story);
+    if ('error' in found)
+        throw new Error(found.error.charAt(0).toUpperCase() + found.error.slice(1));
+    const storyDir = found.dir;
     const chapters = engine.loadChapters(storyDir);
     const numericChapters = chapters.filter((c) => typeof c.chapterNum === 'number');
     const toShift = numericChapters.filter((c) => c.chapterNum >= from);

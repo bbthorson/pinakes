@@ -18,6 +18,37 @@ import { buildContext, renderMarkdown, type ContextBundle, type CodexSection } f
 import { buildProseReports, type ProseReport } from './prose/check.js';
 import { computeAffectState, type AffectState, type AffectTraitProblem } from './compiler/affect-dynamics.js';
 import { isCalendarDate } from './linter/stretches.js';
+import { resolveStory } from './stories.js';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import { initUniverse, type InitResult } from './init.js';
+
+export type { InitResult };
+
+export interface InitOptions {
+  /** A template directory to copy instead of the starter universe pinakes ships. */
+  templateDir?: string;
+}
+
+/**
+ * Copies the starter universe (or `templateDir`) into `dest`, as `pinakes init`
+ * does. Writes nothing if any file would be replaced: check `conflicts`.
+ * Throws when the template can't be found or `dest` is a file.
+ */
+export function init(dest: string, options: InitOptions = {}): InitResult {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  // The build copies template/ next to index.js; running from src/ (no build)
+  // finds the repository's own template/ instead.
+  const src =
+    options.templateDir ??
+    [path.join(here, 'template'), path.resolve(here, '../../template')].find((d) => fs.existsSync(d));
+  if (!src || !fs.existsSync(src)) throw new Error(`Template folder not found${options.templateDir ? `: ${options.templateDir}` : ''}.`);
+  const target = path.resolve(dest);
+  if (fs.existsSync(target) && !fs.statSync(target).isDirectory()) {
+    throw new Error(`${target} exists and is not a directory.`);
+  }
+  return initUniverse(src, target);
+}
 
 export { MemoryFS, nodeFS, type UniverseFS };
 
@@ -70,13 +101,13 @@ export {
   type SampleBriefsResult,
   type SceneRunOptions,
   type SceneRunResult,
+} from './probabilistic/pipeline.js';
+export {
   SceneSpecSchema,
   SCENE_STAGES,
   REMOTE_SETUP_NOTE,
   KNOWS_HEADING,
   AFTER_HEADING,
-  runScene,
-  mapLimit,
   loadSceneSpec,
   characterSlug,
   type SceneSpec,
@@ -86,7 +117,9 @@ export {
   type SceneManifestEntry,
   type RunSceneOptions,
   type RunSceneResult,
-} from './probabilistic/scene.js';
+} from './probabilistic/scene-spec.js';
+export { runScene } from './probabilistic/scene.js';
+export { mapLimit } from './probabilistic/scene-stages/run.js';
 export {
   MODEL_PRICES,
   PRICES_CHECKED,
@@ -115,6 +148,13 @@ export {
   renderDraftEstimateMarkdown,
   renderDraftPrompt,
   resolveDrafterSettings,
+  createDrafterClient,
+  prepareDraftInput,
+  draftScene,
+  type DraftSceneOptions,
+  type DraftSceneResult,
+  type PrepareDraftOptions,
+  type PrepareDraftResult,
   type DraftEstimate,
   type DraftInput,
   type DraftProseResult,
@@ -579,14 +619,9 @@ export async function reviewPrepass(
   if (errors.length || slices.length === 0) return { errors };
 
   const slice = slices[0];
-  const storyDir = u.engine
-    .getStories()
-    .find(
-      (s) =>
-        path.basename(s).toLowerCase().includes(options.story.toLowerCase()) ||
-        getBookKeyFromDir(s) === options.story.toLowerCase()
-    );
-  const allChapters = storyDir ? u.engine.loadChapters(storyDir) : [];
+  const found = resolveStory(u.engine, options.story);
+  if ('error' in found) return { errors: [found.error] };
+  const allChapters = u.engine.loadChapters(found.dir);
   const targetIdx = allChapters.findIndex((c) => String(c.chapterNum) === String(options.chapter));
   const ch = targetIdx >= 0 ? allChapters[targetIdx] : undefined;
   if (!ch) return { errors: [`Could not load chapter body for ${options.story} ch ${options.chapter}.`] };

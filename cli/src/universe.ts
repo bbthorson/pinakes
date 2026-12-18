@@ -1,7 +1,8 @@
 /**
  * Opening a universe: the config, the registry and the linter engine, read
  * once and shared by every call. Kept apart from `index.ts` so the modules
- * that orchestrate several steps (`probabilistic/scene.ts`) can open a
+ * that orchestrate several steps (`probabilistic/pipeline.ts`,
+ * `probabilistic/scene.ts`) can open a
  * universe without importing the public API file.
  */
 import path from 'path';

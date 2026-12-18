@@ -7,14 +7,9 @@
  * example, whether a POV character could already know a neighbor's name as of
  * chapter N - 1).
  */
-import path from 'path';
-export function getBookKeyFromDir(storyDir) {
-    const base = path.basename(storyDir);
-    const m = base.match(/^0*(\d+)/);
-    if (m)
-        return `book${parseInt(m[1], 10)}`;
-    return base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-}
+import { getBookKeyFromDir } from '../stories.js';
+// Defined in stories.ts; index.ts has always exported it from here.
+export { getBookKeyFromDir };
 function bookOrder(bookKey) {
     const m = bookKey.match(/^book(\d+)$/);
     return m ? [parseInt(m[1], 10), bookKey] : [Number.MAX_SAFE_INTEGER, bookKey];

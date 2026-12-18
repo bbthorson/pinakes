@@ -1,3 +1,13 @@
+/**
+ * First-Appearance Entity Ledger: a deterministic index of when each registered
+ * character, place, and item first appears in frontmatter (`present`,
+ * `referenced`) and is first named on-page in chapter prose.
+ *
+ * Used by the `backward-mid` review lens to verify fair-play provenance (for
+ * example, whether a POV character could already know a neighbor's name as of
+ * chapter N - 1).
+ */
+import { getBookKeyFromDir } from '../stories.js';
 import type { Registry } from '../registry/entities.js';
 import type { ChapterData, LinterEngine } from '../linter/engine.js';
 export interface EntityAppearancePoint {
@@ -15,7 +25,7 @@ export interface EntityFirstAppearance {
     firstReferenced?: EntityAppearancePoint;
     firstNamedOnPage?: EntityAppearancePoint;
 }
-export declare function getBookKeyFromDir(storyDir: string): string;
+export { getBookKeyFromDir };
 export declare function compareBookChapter(a: {
     book: string;
     chapter: number | string;

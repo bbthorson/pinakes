@@ -9,12 +9,16 @@
  * Fails closed: no key, a refusal, a `max_tokens` stop, empty output, or an
  * active `heldSecrets` / `doNotReveal` leak in the prose is an error.
  */
+import path from 'path';
 import type { Config } from '../config.js';
+import { resolveStory } from '../stories.js';
+import { openInput as open, type UniverseInput } from '../universe.js';
 import type { NarratorHandoffBundle, SecretConstraintRule } from './schemas.js';
 import { renderNarratorBundleMarkdown } from './compose.js';
-import { isConstraintActive } from './brief.js';
+import { collectConstraintRules, isConstraintActive } from './brief.js';
 import {
   PRICES_CHECKED,
+  createWriterClient,
   priceFor,
   type WriterClient,
   type WriterEffort,
@@ -68,6 +72,18 @@ export interface DraftEstimate {
   cost?: number;
   batchCost?: number;
   pricesChecked: string;
+}
+
+/**
+ * The Anthropic client for the drafter. `createWriterClient` names the move
+ * writer's setting when the key is missing, which sent an author who had set
+ * the drafter's own `apiKeyEnv` to fix the wrong one.
+ */
+export function createDrafterClient(apiKeyEnv: string): WriterClient {
+  if (!process.env[apiKeyEnv]) {
+    throw new Error(`No drafter key: set ${apiKeyEnv} (probabilistic.drafter.apiKeyEnv), or write draft.md by hand.`);
+  }
+  return createWriterClient(apiKeyEnv);
 }
 
 export function resolveDrafterSettings(
@@ -292,4 +308,150 @@ export function renderDraftEstimateMarkdown(est: DraftEstimate): string {
     '',
     `Batch API: ${money(est.batchCost)}. Output assumes ${ESTIMATED_DRAFT_OUTPUT_TOKENS} tokens for the scene draft, thinking included. Prices checked ${est.pricesChecked}.`,
   ].join('\n') + '\n';
+}
+
+export interface PrepareDraftOptions {
+  /** Story directory (substring) or book key the prior chapters come from; defaults to `handoff.book`. */
+  story?: string;
+  /** Chapter being drafted; defaults to `handoff.chapter`. */
+  chapter?: number | string;
+  /** Prior chapters to send. */
+  priorChapters: number;
+}
+
+export interface PrepareDraftResult {
+  input?: DraftInput;
+  errors: string[];
+  warnings: string[];
+}
+
+/**
+ * Builds what the drafter sees: the handoff, the writing guide's full text,
+ * and the prior chapters' prose. Shared by the scene file's draft stage and
+ * `draftScene`, so both send the same thing.
+ *
+ * Fails closed: a writing guide the handoff names but that can't be read, or
+ * prior chapters that were asked for but can't be located (no story, an
+ * ambiguous story, a chapter that isn't a number), is an error. Drafting
+ * without them would quietly lose the voice the author asked the drafter to
+ * match. Fewer prior chapters than asked, where earlier chapters exist but
+ * have no prose yet, is only a warning: drafting out of order is legitimate.
+ */
+export function prepareDraftInput(
+  input: UniverseInput,
+  handoff: NarratorHandoffBundle,
+  options: PrepareDraftOptions
+): PrepareDraftResult {
+  const u = open(input);
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  let writingGuideContent = handoff.writingGuide?.content;
+  if (!writingGuideContent?.trim() && handoff.writingGuide?.path) {
+    const abs = path.resolve(u.root, handoff.writingGuide.path);
+    if (u.engine.ufs.exists(abs)) {
+      writingGuideContent = u.engine.ufs.readFile(abs).trim();
+    } else {
+      errors.push(`draft: the handoff names the writing guide ${handoff.writingGuide.path}, but it can't be read.`);
+    }
+  }
+
+  const priorChapters: PriorChapterProse[] = [];
+  const count = options.priorChapters;
+  if (count > 0) {
+    const storyName = options.story ?? handoff.book;
+    const chapterRaw = options.chapter ?? handoff.chapter;
+    const targetNum = typeof chapterRaw === 'number' ? chapterRaw : Number(String(chapterRaw ?? '').trim());
+    if (!storyName) {
+      errors.push('draft: prior chapters were asked for, but no story or book is given. Set the story, or set priorChapters to 0.');
+    } else if (chapterRaw === undefined || String(chapterRaw).trim() === '' || !Number.isFinite(targetNum)) {
+      errors.push(`draft: prior chapters were asked for, but chapter '${chapterRaw ?? ''}' isn't a number. Set priorChapters to 0 to draft without them.`);
+    } else {
+      const matched = resolveStory(u.engine, storyName);
+      if ('error' in matched) {
+        errors.push(`draft: ${matched.error} Its prior chapters can't be sent; fix the story, or set priorChapters to 0.`);
+      } else {
+        const earlier = u.engine
+          .loadChapters(matched.dir)
+          .filter((ch) => typeof ch.chapterNum === 'number' && ch.chapterNum < targetNum)
+          .sort((a, b) => Number(a.chapterNum) - Number(b.chapterNum));
+        const withProse = earlier.filter((ch) => ch.body.trim().length > 0);
+        priorChapters.push(
+          ...withProse.slice(-count).map((ch) => ({ chapterNum: ch.chapterNum, title: ch.title, body: ch.body }))
+        );
+        const wanted = Math.min(count, earlier.length);
+        if (priorChapters.length < wanted) {
+          warnings.push(
+            `draft: asked for ${count} prior chapter(s) before chapter ${targetNum}, but only ${priorChapters.length} have prose yet.`
+          );
+        }
+      }
+    }
+  }
+
+  if (errors.length) return { errors, warnings };
+  return {
+    input: { handoff, ...(writingGuideContent ? { writingGuideContent } : {}), priorChapters },
+    errors,
+    warnings,
+  };
+}
+
+export interface DraftSceneOptions {
+  /** The composed handoff, as `composeNarrator` or a scene's `handoff.json` gives it. */
+  handoff: NarratorHandoffBundle;
+  /** Story the prior chapters come from; defaults to `handoff.book`. */
+  story?: string;
+  /** Overrides `probabilistic.drafter` for this call. */
+  model?: string;
+  effort?: WriterEffort;
+  priorChapters?: number;
+  /** Count tokens and price the draft; generate nothing. */
+  estimate?: boolean;
+  /** The Anthropic client; defaults to one keyed by `probabilistic.drafter.apiKeyEnv`. */
+  client?: WriterClient;
+}
+
+export interface DraftSceneResult {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  draft?: string;
+  model?: string;
+  usage?: WriterUsage;
+  estimate?: DraftEstimate;
+}
+
+/**
+ * Drafts a scene's prose from a composed handoff, without a scene directory:
+ * the library and MCP route to the blind narrator drafter. Writes nothing.
+ */
+export async function draftScene(input: UniverseInput, options: DraftSceneOptions): Promise<DraftSceneResult> {
+  const u = open(input);
+  const settings = resolveDrafterSettings(u.config, {
+    model: options.model,
+    effort: options.effort,
+    priorChapters: options.priorChapters,
+  });
+  const prepared = prepareDraftInput(u, options.handoff, { story: options.story, priorChapters: settings.priorChapters });
+  const { errors, warnings } = prepared;
+  if (!prepared.input) return { ok: false, errors, warnings };
+
+  let client: WriterClient;
+  try {
+    client = options.client ?? createDrafterClient(settings.apiKeyEnv);
+  } catch (e: any) {
+    return { ok: false, errors: [...errors, `draft: ${e.message}`], warnings };
+  }
+
+  if (options.estimate) {
+    const estimate = await estimateDraft(client, prepared.input, settings);
+    return { ok: true, errors, warnings, estimate };
+  }
+
+  const res = await draftSceneProse(client, prepared.input, settings, collectConstraintRules(u.config));
+  if (!res.ok || !res.draft) {
+    return { ok: false, errors: [...errors, res.error ?? 'draft: the drafter failed.'], warnings, model: res.model, usage: res.usage };
+  }
+  return { ok: true, errors, warnings, draft: res.draft, model: res.model, usage: res.usage };
 }
