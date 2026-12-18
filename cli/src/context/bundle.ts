@@ -24,7 +24,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { matchStories, resolveStory } from '../stories.js';
+import { getBookKeyFromDir as bookKeyOf, matchStories, resolveStory } from '../stories.js';
 import { Config } from '../config.js';
 import { Registry } from '../registry/entities.js';
 import { LinterEngine } from '../linter/engine.js';
@@ -209,13 +209,6 @@ function beyondHorizon(r: any, NS: string, h: Horizon): boolean {
   if (r.$type === `${NS}.character.affect.event`) return atOrPast(r.chapterRef, h, true);
   if (r.$type === `${NS}.character.stateEvent`) return atOrPast(r.chapterRef, h, false);
   return false;
-}
-
-function bookKeyOf(storyDir: string): string {
-  const base = path.basename(storyDir);
-  const m = base.match(/^0*(\d+)/);
-  if (m) return `book${parseInt(m[1], 10)}`;
-  return base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
 function findStubInStory(

@@ -1,3 +1,11 @@
+/**
+ * The book key of a story directory: `book<N>` from a leading number
+ * (`01_book` is `book1`), otherwise the slugged name. It goes into record ids,
+ * which never change once published, and into the chapter horizon `context`
+ * cuts by, so there is exactly one copy: `compile` and `context` once each had
+ * their own, and an edit to one would have silently split them.
+ */
+export declare function getBookKeyFromDir(storyDir: string): string;
 interface HasStories {
     getStories(): string[];
 }

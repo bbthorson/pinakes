@@ -28,7 +28,7 @@ export { SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, KNOWS_HEADING, AFTER_
 export { runScene } from './probabilistic/scene.js';
 export { mapLimit } from './probabilistic/scene-stages/run.js';
 export { MODEL_PRICES, PRICES_CHECKED, ESTIMATED_OUTPUT_TOKENS, MOVES_OUTPUT_SCHEMA, createWriterClient, estimateMoves, priceFor, renderEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, type EstimateLine, type ModelPrice, type MovesEstimate, type WriteMovesResult, type WriterClient, type WriterEffort, type WriterSettings, type WriterUsage, } from './probabilistic/writer.js';
-export { ESTIMATED_DRAFT_OUTPUT_TOKENS, checkDraftSecrets, draftSceneProse, estimateDraft, renderDraftEstimateMarkdown, renderDraftPrompt, resolveDrafterSettings, prepareDraftInput, draftScene, type DraftSceneOptions, type DraftSceneResult, type PrepareDraftOptions, type PrepareDraftResult, type DraftEstimate, type DraftInput, type DraftProseResult, type DrafterSettings, type PriorChapterProse, } from './probabilistic/drafter.js';
+export { ESTIMATED_DRAFT_OUTPUT_TOKENS, checkDraftSecrets, draftSceneProse, estimateDraft, renderDraftEstimateMarkdown, renderDraftPrompt, resolveDrafterSettings, createDrafterClient, prepareDraftInput, draftScene, type DraftSceneOptions, type DraftSceneResult, type PrepareDraftOptions, type PrepareDraftResult, type DraftEstimate, type DraftInput, type DraftProseResult, type DrafterSettings, type PriorChapterProse, } from './probabilistic/drafter.js';
 export interface LintResult {
     diagnostics: Diagnostic[];
     /** `false` when any diagnostic is an error: the verdict `pinakes lint` exits 1 on. */

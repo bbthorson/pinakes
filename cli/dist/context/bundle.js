@@ -1,5 +1,5 @@
 import path from 'path';
-import { matchStories, resolveStory } from '../stories.js';
+import { getBookKeyFromDir as bookKeyOf, matchStories, resolveStory } from '../stories.js';
 import { isCalendarDate } from '../linter/stretches.js';
 import { namesUnendedChapter } from './chapter-refs.js';
 import { daysBetween, formatAffectPromptInjection, getBehavioralDirectives } from '../compiler/affect.js';
@@ -123,13 +123,6 @@ function beyondHorizon(r, NS, h) {
     if (r.$type === `${NS}.character.stateEvent`)
         return atOrPast(r.chapterRef, h, false);
     return false;
-}
-function bookKeyOf(storyDir) {
-    const base = path.basename(storyDir);
-    const m = base.match(/^0*(\d+)/);
-    if (m)
-        return `book${parseInt(m[1], 10)}`;
-    return base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 function findStubInStory(storyDir, characterId, registry, engine) {
     const charsDir = path.join(storyDir, 'characters');

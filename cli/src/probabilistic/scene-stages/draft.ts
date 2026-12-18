@@ -7,8 +7,8 @@
 import fs from 'node:fs';
 import path from 'path';
 import type { NarratorHandoffBundle } from '../schemas.js';
-import { createWriterClient, type WriterClient } from '../writer.js';
-import { draftSceneProse } from '../drafter.js';
+import type { WriterClient } from '../writer.js';
+import { createDrafterClient, draftSceneProse } from '../drafter.js';
 import { prepareDraft, ran, readJson, sha, writeFile, type SceneRun } from './run.js';
 
 const DRAFT = 'draft.md';
@@ -44,7 +44,7 @@ export async function draftStage(run: SceneRun, composed?: NarratorHandoffBundle
   if (!draftInput) return undefined;
   let client: WriterClient;
   try {
-    client = run.options.drafterClient ?? run.options.writerClient ?? createWriterClient(run.drafterSettings.apiKeyEnv);
+    client = run.options.drafterClient ?? run.options.writerClient ?? createDrafterClient(run.drafterSettings.apiKeyEnv);
   } catch (e: any) {
     errors.push(e.message);
     return undefined;

@@ -20,6 +20,17 @@ import { PRICES_CHECKED, createWriterClient, priceFor, } from './writer.js';
  * prose plus thinking.
  */
 export const ESTIMATED_DRAFT_OUTPUT_TOKENS = 3500;
+/**
+ * The Anthropic client for the drafter. `createWriterClient` names the move
+ * writer's setting when the key is missing, which sent an author who had set
+ * the drafter's own `apiKeyEnv` to fix the wrong one.
+ */
+export function createDrafterClient(apiKeyEnv) {
+    if (!process.env[apiKeyEnv]) {
+        throw new Error(`No drafter key: set ${apiKeyEnv} (probabilistic.drafter.apiKeyEnv), or write draft.md by hand.`);
+    }
+    return createWriterClient(apiKeyEnv);
+}
 export function resolveDrafterSettings(config, override = {}) {
     const d = config.probabilistic.drafter;
     return {
@@ -287,15 +298,10 @@ export async function draftScene(input, options) {
         return { ok: false, errors, warnings };
     let client;
     try {
-        client = options.client ?? createWriterClient(settings.apiKeyEnv);
+        client = options.client ?? createDrafterClient(settings.apiKeyEnv);
     }
-    catch {
-        // createWriterClient's message names the move writer's setting; this is the drafter's.
-        return {
-            ok: false,
-            errors: [...errors, `draft: no drafter key: set ${settings.apiKeyEnv} (probabilistic.drafter.apiKeyEnv).`],
-            warnings,
-        };
+    catch (e) {
+        return { ok: false, errors: [...errors, `draft: ${e.message}`], warnings };
     }
     if (options.estimate) {
         const estimate = await estimateDraft(client, prepared.input, settings);

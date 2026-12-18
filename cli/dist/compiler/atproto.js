@@ -3,19 +3,12 @@ import path from 'path';
 import { lintStretches } from '../linter/stretches.js';
 import { buildLexiconDocs, compileLexiconDocs, validateRecords, writeLexiconDocs } from '../lexicons/index.js';
 import { pruneStale } from './prune.js';
+import { getBookKeyFromDir } from '../stories.js';
 import { buildFirstAppearanceLedger, } from './first-appearances.js';
 import { discontinuityFindings, readAffectTraits } from './affect-dynamics.js';
 import { parseRegister } from '../linter/registers.js';
 import { readAccountField } from '../linter/identity.js';
 import { affectDelta, buildAffectVocabulary, classifyAttractorBasin, getBehavioralDirectives, parseAffectDeclaration, resolveAffectLabel, scaleVad, } from './affect.js';
-function getBookKey(storyDir) {
-    const base = path.basename(storyDir);
-    const m = base.match(/^0*(\d+)/);
-    if (m) {
-        return `book${parseInt(m[1], 10)}`;
-    }
-    return base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-}
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * Projects an in-story date onto the RFC3339 datetime the Lexicon `datetime`
@@ -212,7 +205,7 @@ export function compileProject(projectRoot, config, registry, engine, options = 
     const compiledBooks = [];
     // 1. Stories compile (scenes, state events, custody events)
     for (const storyDir of stories) {
-        const book = getBookKey(storyDir);
+        const book = getBookKeyFromDir(storyDir);
         const chapters = engine.loadChapters(storyDir);
         if (chapters.length === 0)
             continue;

@@ -7,9 +7,8 @@
  * lives in brief.ts, sampler.ts, scorer.ts and compose.ts.
  */
 import { compileProject } from '../compiler/atproto.js';
-import { getBookKeyFromDir } from '../compiler/first-appearances.js';
 import { buildContext, renderMarkdown } from '../context/bundle.js';
-import { resolveStory } from '../stories.js';
+import { getBookKeyFromDir, resolveStory } from '../stories.js';
 import { openInput as open } from '../universe.js';
 import { CharacterBriefSchema, } from './schemas.js';
 import { buildSceneBriefBundles, collectConstraintRules, evaluateDeterministicMask, } from './brief.js';

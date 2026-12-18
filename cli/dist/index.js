@@ -50,7 +50,7 @@ export { SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, KNOWS_HEADING, AFTER_
 export { runScene } from './probabilistic/scene.js';
 export { mapLimit } from './probabilistic/scene-stages/run.js';
 export { MODEL_PRICES, PRICES_CHECKED, ESTIMATED_OUTPUT_TOKENS, MOVES_OUTPUT_SCHEMA, createWriterClient, estimateMoves, priceFor, renderEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, } from './probabilistic/writer.js';
-export { ESTIMATED_DRAFT_OUTPUT_TOKENS, checkDraftSecrets, draftSceneProse, estimateDraft, renderDraftEstimateMarkdown, renderDraftPrompt, resolveDrafterSettings, prepareDraftInput, draftScene, } from './probabilistic/drafter.js';
+export { ESTIMATED_DRAFT_OUTPUT_TOKENS, checkDraftSecrets, draftSceneProse, estimateDraft, renderDraftEstimateMarkdown, renderDraftPrompt, resolveDrafterSettings, createDrafterClient, prepareDraftInput, draftScene, } from './probabilistic/drafter.js';
 /** Runs every continuity check `pinakes lint` runs. Never writes or deletes anything. */
 export function lint(input) {
     const u = open(input);

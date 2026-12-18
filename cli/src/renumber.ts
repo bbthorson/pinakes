@@ -13,7 +13,6 @@ import fs from 'fs';
 import path from 'path';
 import { resolveStory } from './stories.js';
 import type { LinterEngine } from './linter/engine.js';
-import { getBookKeyFromDir } from './compiler/first-appearances.js';
 
 export interface RenumberOptions {
   story: string;

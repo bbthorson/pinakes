@@ -148,6 +148,7 @@ export {
   renderDraftEstimateMarkdown,
   renderDraftPrompt,
   resolveDrafterSettings,
+  createDrafterClient,
   prepareDraftInput,
   draftScene,
   type DraftSceneOptions,

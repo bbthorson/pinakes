@@ -5,7 +5,7 @@
  */
 import path from 'path';
 import { createWriterClient, estimateMoves } from '../writer.js';
-import { estimateDraft } from '../drafter.js';
+import { createDrafterClient, estimateDraft } from '../drafter.js';
 import { buildBundle, finish, prepareDraft, readJson, resolveAfterText, writerSettingsFor } from './run.js';
 export async function estimateDraftStage(run) {
     const savedHandoff = readJson(path.join(run.dir, 'handoff.json'));
@@ -19,7 +19,7 @@ export async function estimateDraftStage(run) {
         return finish(run, false);
     let client;
     try {
-        client = run.options.drafterClient ?? run.options.writerClient ?? createWriterClient(run.drafterSettings.apiKeyEnv);
+        client = run.options.drafterClient ?? run.options.writerClient ?? createDrafterClient(run.drafterSettings.apiKeyEnv);
     }
     catch (e) {
         run.errors.push(e.message);

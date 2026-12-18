@@ -45,6 +45,12 @@ export interface DraftEstimate {
     batchCost?: number;
     pricesChecked: string;
 }
+/**
+ * The Anthropic client for the drafter. `createWriterClient` names the move
+ * writer's setting when the key is missing, which sent an author who had set
+ * the drafter's own `apiKeyEnv` to fix the wrong one.
+ */
+export declare function createDrafterClient(apiKeyEnv: string): WriterClient;
 export declare function resolveDrafterSettings(config: Config, override?: {
     model?: string;
     effort?: WriterEffort;

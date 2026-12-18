@@ -6,8 +6,7 @@
  */
 import fs from 'node:fs';
 import path from 'path';
-import { createWriterClient } from '../writer.js';
-import { draftSceneProse } from '../drafter.js';
+import { createDrafterClient, draftSceneProse } from '../drafter.js';
 import { prepareDraft, ran, readJson, sha, writeFile } from './run.js';
 const DRAFT = 'draft.md';
 /** The draft's text, or undefined when the stage failed. */
@@ -38,7 +37,7 @@ export async function draftStage(run, composed) {
         return undefined;
     let client;
     try {
-        client = run.options.drafterClient ?? run.options.writerClient ?? createWriterClient(run.drafterSettings.apiKeyEnv);
+        client = run.options.drafterClient ?? run.options.writerClient ?? createDrafterClient(run.drafterSettings.apiKeyEnv);
     }
     catch (e) {
         errors.push(e.message);

@@ -6,7 +6,7 @@
 import path from 'path';
 import type { NarratorHandoffBundle } from '../schemas.js';
 import { createWriterClient, estimateMoves, type WriterClient } from '../writer.js';
-import { estimateDraft } from '../drafter.js';
+import { createDrafterClient, estimateDraft } from '../drafter.js';
 import type { RunSceneResult } from '../scene-spec.js';
 import { buildBundle, finish, prepareDraft, readJson, resolveAfterText, writerSettingsFor, type SceneRun } from './run.js';
 
@@ -21,7 +21,7 @@ export async function estimateDraftStage(run: SceneRun): Promise<RunSceneResult>
   if (!draftInput) return finish(run, false);
   let client: WriterClient;
   try {
-    client = run.options.drafterClient ?? run.options.writerClient ?? createWriterClient(run.drafterSettings.apiKeyEnv);
+    client = run.options.drafterClient ?? run.options.writerClient ?? createDrafterClient(run.drafterSettings.apiKeyEnv);
   } catch (e: any) {
     run.errors.push(e.message);
     return finish(run, false);

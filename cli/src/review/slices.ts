@@ -12,7 +12,7 @@
  * 6. `forward-long`:   target chapter + series_arcs + series_plan
  */
 import path from 'path';
-import { resolveStory } from '../stories.js';
+import { getBookKeyFromDir, resolveStory } from '../stories.js';
 import type { UniverseFS } from '../fs.js';
 import type { Config } from '../config.js';
 import type { Registry } from '../registry/entities.js';
@@ -20,7 +20,6 @@ import type { LinterEngine } from '../linter/engine.js';
 import {
   buildFirstAppearanceLedgerFromEngine,
   filterLedgerBeforeChapter,
-  getBookKeyFromDir,
   renderFirstAppearancesMarkdown,
   type EntityFirstAppearance,
 } from '../compiler/first-appearances.js';

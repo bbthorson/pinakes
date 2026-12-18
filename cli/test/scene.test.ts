@@ -1283,12 +1283,12 @@ describe('MCP pinakes_draft', () => {
         mode: 'author',
         getUniverse: universe,
         getDrafterClient: () => {
-          throw new Error('no drafter key: set ANTHROPIC_API_KEY (probabilistic.drafter.apiKeyEnv).');
+          throw new Error('No drafter key: set ANTHROPIC_API_KEY (probabilistic.drafter.apiKeyEnv).');
         },
       });
       const err = await keyless.callTool('pinakes_draft', { handoff: composed.bundle });
       assert.equal(err.isError, true);
-      assert.match(err.content[0].text, /no drafter key/);
+      assert.match(err.content[0].text, /No drafter key/);
 
       const bad = await server.callTool('pinakes_draft', { handoff: { nope: true } });
       assert.equal(bad.isError, true);
@@ -1296,4 +1296,38 @@ describe('MCP pinakes_draft', () => {
       cleanup(root);
     }
   });
+});
+
+// The draft stage built its client with createWriterClient, whose missing-key
+// message names probabilistic.writer.apiKeyEnv: an author who had set the
+// drafter's own variable was told to fix the move writer's.
+test('pinakes draft without a key names the drafter setting, not the writer', async () => {
+  const root = makeUniverse({
+    'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+  });
+  appendConfig(root, 'probabilistic:\n  drafter:\n    apiKeyEnv: PINAKES_TEST_UNSET_DRAFTER_KEY\n');
+  try {
+    const dir = path.join(root, 'scenes/ch02-key');
+    fs.mkdirSync(dir, { recursive: true });
+    const scenePath = path.join(dir, 'scene.yaml');
+    fs.writeFileSync(
+      scenePath,
+      'id: key\nstory: 01_book\nchapter: 2\nasOf: "2026-10-01"\npov: Emma\nsetup: Emma enters the bar.\ncharacters:\n  - name: Emma\n',
+      'utf-8'
+    );
+    const composed = await pinakes.runScene({
+      universe: root,
+      scenePath,
+      stages: ['brief', 'moves', 'sample', 'compose'],
+      writerClient: fakeClient().client,
+      scorer: new pinakes.MockDecisionScorer(),
+    });
+    assert.equal(composed.ok, true, composed.errors.join('; '));
+    const res = run(root, 'draft', scenePath);
+    assert.equal(res.status, 1, res.output);
+    assert.match(res.output, /No drafter key: set PINAKES_TEST_UNSET_DRAFTER_KEY \(probabilistic\.drafter\.apiKeyEnv\)/);
+    assert.doesNotMatch(res.output, /probabilistic\.writer\.apiKeyEnv/);
+  } finally {
+    cleanup(root);
+  }
 });

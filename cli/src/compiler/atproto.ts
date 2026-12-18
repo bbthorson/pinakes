@@ -6,6 +6,7 @@ import { ChapterData, Diagnostic, LinterEngine, StretchSource } from '../linter/
 import { lintStretches, SourceIndex, StretchEntry } from '../linter/stretches.js';
 import { buildLexiconDocs, compileLexiconDocs, validateRecords, writeLexiconDocs } from '../lexicons/index.js';
 import { pruneStale } from './prune.js';
+import { getBookKeyFromDir } from '../stories.js';
 import {
   buildFirstAppearanceLedger,
   type BookChapters,
@@ -25,15 +26,6 @@ import {
   type ScaledVad,
   type VadVector,
 } from './affect.js';
-
-function getBookKey(storyDir: string): string {
-  const base = path.basename(storyDir);
-  const m = base.match(/^0*(\d+)/);
-  if (m) {
-    return `book${parseInt(m[1], 10)}`;
-  }
-  return base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-}
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -296,7 +288,7 @@ export function compileProject(
 
   // 1. Stories compile (scenes, state events, custody events)
   for (const storyDir of stories) {
-    const book = getBookKey(storyDir);
+    const book = getBookKeyFromDir(storyDir);
     const chapters = engine.loadChapters(storyDir);
     if (chapters.length === 0) continue;
 

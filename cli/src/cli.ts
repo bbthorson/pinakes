@@ -23,6 +23,7 @@ import {
   SCENE_STAGES,
   createWriterClient,
   resolveDrafterSettings,
+  createDrafterClient,
   estimateMoves,
   renderEstimateMarkdown,
   renderDraftEstimateMarkdown,
@@ -735,8 +736,7 @@ program
       // later, or a changed probabilistic.drafter.apiKeyEnv, is picked up.
       getDrafterClient: () => {
         const { apiKeyEnv } = resolveDrafterSettings(openUniverse(root).config);
-        if (!process.env[apiKeyEnv]) throw new Error(`no drafter key: set ${apiKeyEnv} (probabilistic.drafter.apiKeyEnv).`);
-        return createWriterClient(apiKeyEnv);
+        return createDrafterClient(apiKeyEnv);
       },
       getScorer: options.scorer
         ? (tier) => {

@@ -12,8 +12,8 @@
  * 6. `forward-long`:   target chapter + series_arcs + series_plan
  */
 import path from 'path';
-import { resolveStory } from '../stories.js';
-import { buildFirstAppearanceLedgerFromEngine, filterLedgerBeforeChapter, getBookKeyFromDir, renderFirstAppearancesMarkdown, } from '../compiler/first-appearances.js';
+import { getBookKeyFromDir, resolveStory } from '../stories.js';
+import { buildFirstAppearanceLedgerFromEngine, filterLedgerBeforeChapter, renderFirstAppearancesMarkdown, } from '../compiler/first-appearances.js';
 export const TEMPORAL_LENSES = [
     'backward-short',
     'backward-mid',
