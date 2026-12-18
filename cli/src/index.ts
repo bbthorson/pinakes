@@ -101,13 +101,13 @@ export {
   type SampleBriefsResult,
   type SceneRunOptions,
   type SceneRunResult,
+} from './probabilistic/pipeline.js';
+export {
   SceneSpecSchema,
   SCENE_STAGES,
   REMOTE_SETUP_NOTE,
   KNOWS_HEADING,
   AFTER_HEADING,
-  runScene,
-  mapLimit,
   loadSceneSpec,
   characterSlug,
   type SceneSpec,
@@ -117,7 +117,9 @@ export {
   type SceneManifestEntry,
   type RunSceneOptions,
   type RunSceneResult,
-} from './probabilistic/scene.js';
+} from './probabilistic/scene-spec.js';
+export { runScene } from './probabilistic/scene.js';
+export { mapLimit } from './probabilistic/scene-stages/run.js';
 export {
   MODEL_PRICES,
   PRICES_CHECKED,

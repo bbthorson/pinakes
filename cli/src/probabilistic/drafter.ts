@@ -12,7 +12,7 @@
 import path from 'path';
 import type { Config } from '../config.js';
 import { resolveStory } from '../stories.js';
-import { openInput as open, type Universe, type UniverseInput } from '../universe.js';
+import { openInput as open, type UniverseInput } from '../universe.js';
 import type { NarratorHandoffBundle, SecretConstraintRule } from './schemas.js';
 import { renderNarratorBundleMarkdown } from './compose.js';
 import { collectConstraintRules, isConstraintActive } from './brief.js';
