@@ -89,6 +89,8 @@ pinakes sample -b emma_brief.json --scorer clef --beat-type plot-pivot --log emm
 pinakes compose --pov Emma --moves emma_roll.json marta_roll.json --setup scene_setup.md
 ```
 
+The handoff can go to a narrator you choose, or to the blind narrator drafter: [`pinakes draft`](/pinakes/commands/draft/) (a scene file's `draft` stage) sends it, with the writing guide and the prior chapter's prose and nothing else, and writes `draft.md`. Prose that matches an active held-secret rule is refused, not written.
+
 ## 5. Six-Lens Temporal Review Board (`pinakes review`)
 
 `pinakes review` assembles exact, non-overlapping Author-Mode temporal slices for six distinct lenses:

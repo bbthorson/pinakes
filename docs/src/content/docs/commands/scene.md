@@ -3,8 +3,8 @@ title: "pinakes scene"
 ---
 
 Runs a scene file: [brief](/pinakes/commands/brief/),
-[moves](/pinakes/commands/moves/), [sample](/pinakes/commands/sample/) and
-[compose](/pinakes/commands/compose/) from one place, each stage writing its
+[moves](/pinakes/commands/moves/), [sample](/pinakes/commands/sample/),
+[compose](/pinakes/commands/compose/) and [draft](/pinakes/commands/draft/) from one place, each stage writing its
 files next to the scene file.
 
 ```sh
@@ -36,7 +36,7 @@ characters:
       model: claude-sonnet-5-5
 # optional: reroll, scorer (clef | clef-flash | llm | mock), floor,
 # temperature, writingGuide, writingGuideMode (embed | path),
-# writer: { model, effort }
+# writer: { model, effort }, drafter: { model, effort, priorChapters }
 ```
 
 **Setup and intent go to different readers.** Every character's brief carries
@@ -77,7 +77,7 @@ their physical tell.
 | `moves` | the briefs | `moves/<character>.json`, from the blind writer |
 | `sample` | `moves/` | `rolls/<character>.json`, seeded `book:chapter:date:character:scene[:reroll]` |
 | `compose` | `rolls/`, `intent` | `handoff.md`, `handoff.json` (warns on overlapping physical tells; `writingGuideMode: path` references the guide by path) |
-| `draft` | `handoff.*`, writing guide, prior chapter prose | `draft.md`, from the blind narrator drafter (also runnable via `pinakes draft <scene.yaml>`) |
+| `draft` | `handoff.*`, writing guide, prior chapter prose | `draft.md`, from the blind narrator drafter (also runnable via [`pinakes draft`](/pinakes/commands/draft/)) |
 
 Every run writes `manifest.json`: the character-facing scene hash (`specHash`),
 the separate `intentHash`, the stages run, per-character brief/moves/roll

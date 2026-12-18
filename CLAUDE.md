@@ -16,8 +16,9 @@ authors; this file covers working on the code.
   strips the types itself, so they are never compiled; `test/tsconfig.json`
   only type-checks them.
 - `worker/` — hosted Cloudflare Worker MCP server (`/mcp/scene` & `/mcp/author`),
-  GitHub-to-R2 snapshot sync, OAuth 2.1 + allowlist / Bearer auth, and native
-  Workers AI Clef binding.
+  GitHub-to-R2 snapshot sync, AT Protocol service-auth (a JWT from a DID on a
+  per-endpoint allowlist; no OAuth, no static token), and native Workers AI
+  Clef binding.
 - `template/` — the starter universe `pinakes init` copies. The build copies it
   into `cli/dist/template/`; edit `template/`, not the copy.
 - `docs/` — the documentation site (Astro Starlight, deployed to GitHub Pages by
