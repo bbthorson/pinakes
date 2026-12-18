@@ -35,11 +35,20 @@ Nothing is retried and no other model is tried. The command exits 1, and
 writes no `draft.md`, when:
 
 - `handoff.json` or `handoff.md` is missing (run the compose stage first);
+- the handoff names a writing guide that can't be read;
+- prior chapters are asked for but can't be found: the scene's `story` matches
+  no story, or more than one (an exact directory name or book key wins over a
+  substring, so `book1` is never mistaken for `book10`), or `chapter` isn't a
+  number. Set `priorChapters: 0` to draft without them;
 - the key variable (`probabilistic.drafter.apiKeyEnv`, default
   `ANTHROPIC_API_KEY`) is unset;
 - the model refuses, stops at `max_tokens`, or returns no prose;
 - the prose matches an active `heldSecrets` or `doNotReveal` rule. An invalid
   rule pattern counts as a match.
+
+If earlier chapters exist but fewer have prose than `priorChapters` asks
+for, because you are drafting out of order, it drafts with what there is and
+warns.
 
 ## Resuming and hand-written drafts
 
@@ -86,6 +95,14 @@ drafter:
 ```
 
 `--model` wins over both.
+
+## From the library or MCP
+
+`draftScene(universe, { handoff })` drafts from a handoff object, such as
+`composeNarrator` returns, without a scene directory, and writes nothing.
+`pinakes mcp --mode author` offers it as `pinakes_draft`. Scene mode never
+does, and the hosted Worker doesn't either: the tool spends the host's key on
+whatever handoff the caller sends.
 
 ## Estimates
 

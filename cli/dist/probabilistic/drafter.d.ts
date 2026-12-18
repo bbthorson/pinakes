@@ -1,15 +1,5 @@
-/**
- * The blind narrator drafter (`pinakes draft` / `pinakes scene --stage draft`).
- *
- * Drafts scene prose from the composed narrator handoff, writing guide, and
- * optional prior chapter prose—and nothing else. Because it never reads the
- * outline, `interiority/`, or non-POV `knows:` entries, it enforces the
- * third-person-limited narrator firewall structurally.
- *
- * Fails closed: no key, a refusal, a `max_tokens` stop, empty output, or an
- * active `heldSecrets` / `doNotReveal` leak in the prose is an error.
- */
 import type { Config } from '../config.js';
+import { type UniverseInput } from '../universe.js';
 import type { NarratorHandoffBundle, SecretConstraintRule } from './schemas.js';
 import { type WriterClient, type WriterEffort, type WriterUsage } from './writer.js';
 /**
@@ -82,3 +72,57 @@ export declare function draftSceneProse(client: WriterClient, input: DraftInput,
 /** Counts input tokens for the draft prompt and estimates cost. Makes no generation call. */
 export declare function estimateDraft(client: WriterClient, input: DraftInput, settings: DrafterSettings): Promise<DraftEstimate>;
 export declare function renderDraftEstimateMarkdown(est: DraftEstimate): string;
+export interface PrepareDraftOptions {
+    /** Story directory (substring) or book key the prior chapters come from; defaults to `handoff.book`. */
+    story?: string;
+    /** Chapter being drafted; defaults to `handoff.chapter`. */
+    chapter?: number | string;
+    /** Prior chapters to send. */
+    priorChapters: number;
+}
+export interface PrepareDraftResult {
+    input?: DraftInput;
+    errors: string[];
+    warnings: string[];
+}
+/**
+ * Builds what the drafter sees: the handoff, the writing guide's full text,
+ * and the prior chapters' prose. Shared by the scene file's draft stage and
+ * `draftScene`, so both send the same thing.
+ *
+ * Fails closed: a writing guide the handoff names but that can't be read, or
+ * prior chapters that were asked for but can't be located (no story, an
+ * ambiguous story, a chapter that isn't a number), is an error. Drafting
+ * without them would quietly lose the voice the author asked the drafter to
+ * match. Fewer prior chapters than asked, where earlier chapters exist but
+ * have no prose yet, is only a warning: drafting out of order is legitimate.
+ */
+export declare function prepareDraftInput(input: UniverseInput, handoff: NarratorHandoffBundle, options: PrepareDraftOptions): PrepareDraftResult;
+export interface DraftSceneOptions {
+    /** The composed handoff, as `composeNarrator` or a scene's `handoff.json` gives it. */
+    handoff: NarratorHandoffBundle;
+    /** Story the prior chapters come from; defaults to `handoff.book`. */
+    story?: string;
+    /** Overrides `probabilistic.drafter` for this call. */
+    model?: string;
+    effort?: WriterEffort;
+    priorChapters?: number;
+    /** Count tokens and price the draft; generate nothing. */
+    estimate?: boolean;
+    /** The Anthropic client; defaults to one keyed by `probabilistic.drafter.apiKeyEnv`. */
+    client?: WriterClient;
+}
+export interface DraftSceneResult {
+    ok: boolean;
+    errors: string[];
+    warnings: string[];
+    draft?: string;
+    model?: string;
+    usage?: WriterUsage;
+    estimate?: DraftEstimate;
+}
+/**
+ * Drafts a scene's prose from a composed handoff, without a scene directory:
+ * the library and MCP route to the blind narrator drafter. Writes nothing.
+ */
+export declare function draftScene(input: UniverseInput, options: DraftSceneOptions): Promise<DraftSceneResult>;

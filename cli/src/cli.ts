@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 
 import { createRequire } from 'module';
-import { fileURLToPath } from 'url';
 import readline from 'readline';
 import { Command } from 'commander';
 import path from 'path';
 import fs from 'fs';
-import { initUniverse } from './init.js';
 import {
+  init,
   openUniverse,
   lint,
   compile,
@@ -23,6 +22,7 @@ import {
   mapLimit,
   SCENE_STAGES,
   createWriterClient,
+  resolveDrafterSettings,
   estimateMoves,
   renderEstimateMarkdown,
   renderDraftEstimateMarkdown,
@@ -731,6 +731,13 @@ program
       mode,
       version,
       getUniverse: () => openUniverse(root),
+      // Only author mode offers pinakes_draft. Resolved per call, so a key set
+      // later, or a changed probabilistic.drafter.apiKeyEnv, is picked up.
+      getDrafterClient: () => {
+        const { apiKeyEnv } = resolveDrafterSettings(openUniverse(root).config);
+        if (!process.env[apiKeyEnv]) throw new Error(`no drafter key: set ${apiKeyEnv} (probabilistic.drafter.apiKeyEnv).`);
+        return createWriterClient(apiKeyEnv);
+      },
       getScorer: options.scorer
         ? (tier) => {
             const u = openUniverse(root);
@@ -768,16 +775,7 @@ program
   .action((directory) => {
     const dest = path.resolve(directory);
     try {
-      let src = path.join(path.dirname(fileURLToPath(import.meta.url)), 'template');
-      if (!fs.existsSync(src)) {
-        // Fallback for development if executed directly from src/ (not dist/)
-        src = path.resolve(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../template'));
-        if (!fs.existsSync(src)) throw new Error('Template folder not found.');
-      }
-      if (fs.existsSync(dest) && !fs.statSync(dest).isDirectory()) {
-        throw new Error(`${dest} exists and is not a directory.`);
-      }
-      const res = initUniverse(src, dest);
+      const res = init(dest);
       if (res.conflicts.length) {
         console.error(`Error: ${dest} already has ${res.conflicts.length} file(s) the template would replace. Nothing was written.`);
         for (const c of res.conflicts) console.error(`  ${c}`);

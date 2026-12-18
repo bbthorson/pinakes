@@ -1088,3 +1088,212 @@ characters:
     }
   });
 });
+
+describe('draft: prior chapters and the writing guide fail closed', () => {
+  const okProse = (text: string) => ({
+    model: 'claude-opus-5-5',
+    stop_reason: 'end_turn',
+    content: [{ type: 'text', text }],
+    usage: { input_tokens: 5000, output_tokens: 2000 },
+  });
+  type Handoff = pinakes.DraftSceneOptions['handoff'];
+  const handoff = (extra: Partial<Handoff> = {}): Handoff => {
+    const root = makeUniverse({});
+    try {
+      const composed = pinakes.composeNarrator(root, {
+        povCharacter: 'Emma',
+        sceneSetup: 'Emma enters the bar.',
+        winningMoves: [{ character: 'Emma', move: { ...MOVES[0], id: 'A' as const } }],
+        book: 'book1',
+        chapter: 2,
+        asOf: '2026-10-01',
+      });
+      assert.deepEqual(composed.errors, []);
+      return { ...composed.bundle!, ...extra };
+    } finally {
+      cleanup(root);
+    }
+  };
+  const noCall = () =>
+    fakeClient(() => {
+      throw new Error('drafter should not be called');
+    });
+
+  // The draft stage used to match the story with a silent fallback to no prior
+  // chapters, so a typo in `story:` drafted without the book's voice and said nothing.
+  test('a scene whose story matches nothing fails the draft stage instead of drafting without prior chapters', async () => {
+    const root = makeUniverse({
+      'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+    });
+    try {
+      const dir = path.join(root, 'scenes/ch02-typo');
+      fs.mkdirSync(dir, { recursive: true });
+      const scenePath = path.join(dir, 'scene.yaml');
+      const spec = `id: typo
+story: 01_book
+chapter: 2
+asOf: "2026-10-01"
+pov: Emma
+setup: Emma enters the bar.
+characters:
+  - name: Emma
+`;
+      fs.writeFileSync(scenePath, spec, 'utf-8');
+      const first = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        stages: ['brief', 'moves', 'sample', 'compose'],
+        writerClient: fakeClient().client,
+        scorer: new pinakes.MockDecisionScorer(),
+      });
+      assert.equal(first.ok, true, first.errors.join('; '));
+
+      fs.writeFileSync(scenePath, spec.replace('story: 01_book', 'story: 01_bok'), 'utf-8');
+      const drafter = noCall();
+      const res = await pinakes.runScene({ universe: root, scenePath, stages: ['draft'], drafterClient: drafter.client });
+      assert.equal(res.ok, false);
+      assert.match(res.errors.join('\n'), /no story matches '01_bok'/);
+      assert.equal(drafter.creates.length, 0);
+      assert.equal(fs.existsSync(path.join(dir, 'draft.md')), false);
+
+      const est = await pinakes.runScene({
+        universe: root,
+        scenePath,
+        stages: ['draft'],
+        estimate: true,
+        drafterClient: drafter.client,
+      });
+      assert.equal(est.ok, false);
+      assert.match(est.errors.join('\n'), /no story matches/);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('draftScene: an ambiguous story, or a chapter that is not a number, is an error', async () => {
+    const root = makeUniverse({
+      'stories/02_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+    });
+    try {
+      const drafter = noCall();
+      const ambiguous = await pinakes.draftScene(root, { handoff: handoff(), story: 'book', client: drafter.client });
+      assert.equal(ambiguous.ok, false);
+      assert.match(ambiguous.errors.join('\n'), /more than one story/);
+
+      const prologue = await pinakes.draftScene(root, { handoff: handoff({ chapter: 'prologue' }), client: drafter.client });
+      assert.equal(prologue.ok, false);
+      assert.match(prologue.errors.join('\n'), /isn't a number/);
+      assert.equal(drafter.creates.length, 0);
+
+      // priorChapters: 0 is the way out, and then neither is needed.
+      const drafted = fakeClient(() => okProse('Emma sat.'));
+      const none = await pinakes.draftScene(root, {
+        handoff: handoff({ chapter: 'prologue' }),
+        priorChapters: 0,
+        client: drafted.client,
+      });
+      assert.equal(none.ok, true, none.errors.join('; '));
+      assert.equal(none.draft, 'Emma sat.\n');
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('draftScene: an exact book key wins over a substring, and sends that book\'s prose', async () => {
+    const root = makeUniverse({
+      'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }).replace('Body of chapter 1.', 'BOOK_ONE_PROSE'),
+      'stories/10_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }).replace('Body of chapter 1.', 'BOOK_TEN_PROSE'),
+    });
+    try {
+      const drafter = fakeClient(() => okProse('Emma sat.'));
+      const res = await pinakes.draftScene(root, { handoff: handoff(), client: drafter.client });
+      assert.equal(res.ok, true, res.errors.join('; '));
+      const prompt = String(drafter.creates[0].messages[0].content);
+      assert.match(prompt, /BOOK_ONE_PROSE/);
+      assert.doesNotMatch(prompt, /BOOK_TEN_PROSE/);
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('draftScene: a writing guide the handoff names but that cannot be read is an error', async () => {
+    const root = makeUniverse({});
+    try {
+      const drafter = noCall();
+      const res = await pinakes.draftScene(root, {
+        handoff: handoff({ writingGuide: { path: 'lore/missing.md' } }),
+        priorChapters: 0,
+        client: drafter.client,
+      });
+      assert.equal(res.ok, false);
+      assert.match(res.errors.join('\n'), /lore\/missing\.md/);
+      assert.equal(drafter.creates.length, 0);
+    } finally {
+      cleanup(root);
+    }
+  });
+});
+
+describe('MCP pinakes_draft', () => {
+  const okProse = (text: string) => ({
+    model: 'claude-opus-5-5',
+    stop_reason: 'end_turn',
+    content: [{ type: 'text', text }],
+    usage: { input_tokens: 5000, output_tokens: 2000 },
+  });
+
+  test('is offered only in author mode, and only when the host supplies a drafter client', () => {
+    const root = makeUniverse({});
+    try {
+      const names = (opts: Partial<ConstructorParameters<typeof pinakes.PinakesMcpServer>[0]>) =>
+        new pinakes.PinakesMcpServer({ mode: 'author', getUniverse: () => pinakes.openUniverse(root), ...opts })
+          .listTools()
+          .map((t) => t.name);
+      const client = () => fakeClient().client;
+      assert.ok(names({ getDrafterClient: client }).includes('pinakes_draft'));
+      assert.ok(!names({}).includes('pinakes_draft'));
+      assert.ok(!names({ mode: 'scene', getDrafterClient: client }).includes('pinakes_draft'));
+    } finally {
+      cleanup(root);
+    }
+  });
+
+  test('drafts from a composed handoff, and reports a missing key as a tool error', async () => {
+    const root = makeUniverse({
+      'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+    });
+    try {
+      const universe = () => pinakes.openUniverse(root);
+      const composed = pinakes.composeNarrator(root, {
+        povCharacter: 'Emma',
+        sceneSetup: 'Emma enters the bar.',
+        winningMoves: [{ character: 'Emma', move: { ...MOVES[0], id: 'A' as const } }],
+        book: 'book1',
+        chapter: 2,
+        asOf: '2026-10-01',
+      });
+      assert.deepEqual(composed.errors, []);
+      const drafter = fakeClient(() => okProse('Emma sat at the bar.'));
+      const server = new pinakes.PinakesMcpServer({ mode: 'author', getUniverse: universe, getDrafterClient: () => drafter.client });
+      const res = await server.callTool('pinakes_draft', { handoff: composed.bundle });
+      assert.equal(res.isError, undefined, res.content[0].text);
+      assert.equal(res.content[0].text.trim(), 'Emma sat at the bar.');
+
+      const keyless = new pinakes.PinakesMcpServer({
+        mode: 'author',
+        getUniverse: universe,
+        getDrafterClient: () => {
+          throw new Error('no drafter key: set ANTHROPIC_API_KEY (probabilistic.drafter.apiKeyEnv).');
+        },
+      });
+      const err = await keyless.callTool('pinakes_draft', { handoff: composed.bundle });
+      assert.equal(err.isError, true);
+      assert.match(err.content[0].text, /no drafter key/);
+
+      const bad = await server.callTool('pinakes_draft', { handoff: { nope: true } });
+      assert.equal(bad.isError, true);
+    } finally {
+      cleanup(root);
+    }
+  });
+});

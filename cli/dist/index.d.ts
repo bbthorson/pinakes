@@ -6,6 +6,18 @@ import { type CompilationReport, type CompilationResult } from './compiler/atpro
 import { type ContextBundle, type CodexSection } from './context/bundle.js';
 import { type ProseReport } from './prose/check.js';
 import { type AffectState, type AffectTraitProblem } from './compiler/affect-dynamics.js';
+import { type InitResult } from './init.js';
+export type { InitResult };
+export interface InitOptions {
+    /** A template directory to copy instead of the starter universe pinakes ships. */
+    templateDir?: string;
+}
+/**
+ * Copies the starter universe (or `templateDir`) into `dest`, as `pinakes init`
+ * does. Writes nothing if any file would be replaced: check `conflicts`.
+ * Throws when the template can't be found or `dest` is a file.
+ */
+export declare function init(dest: string, options?: InitOptions): InitResult;
 export { MemoryFS, nodeFS, type UniverseFS };
 export type { Config, Diagnostic, ChapterData, CompilationReport, CompilationResult, ContextBundle, CodexSection, ProseReport, AffectState, AffectTraitProblem, RegistryConflict, RegistryInvalidEntry, };
 export { BUILTIN_BASINS, CORE_AFFECT_LABELS, buildAffectVocabulary, classifyAttractorBasin, formatAffectPromptInjection, getBehavioralDirectives, normalizeAffectLabel, parseAffectDeclaration, resolveAffectLabel, type AffectDeclaration, type AffectLabelConfig, type BasinBounds, type BasinConfig, type BuiltinBasin, type ScaledVad, type VadVector, } from './compiler/affect.js';
@@ -13,7 +25,7 @@ import { openUniverse, openMemoryUniverse, type Universe, type UniverseInput } f
 export { openUniverse, openMemoryUniverse, type Universe };
 export { briefBundles, sampleBrief, sampleBriefs, sceneRun, composeNarrator, type SampleBriefOptions, type SampleBriefsResult, type SceneRunOptions, type SceneRunResult, SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, KNOWS_HEADING, AFTER_HEADING, runScene, mapLimit, loadSceneSpec, characterSlug, type SceneSpec, type SceneStage, type SceneManifest, type SceneManifestDraft, type SceneManifestEntry, type RunSceneOptions, type RunSceneResult, } from './probabilistic/scene.js';
 export { MODEL_PRICES, PRICES_CHECKED, ESTIMATED_OUTPUT_TOKENS, MOVES_OUTPUT_SCHEMA, createWriterClient, estimateMoves, priceFor, renderEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, type EstimateLine, type ModelPrice, type MovesEstimate, type WriteMovesResult, type WriterClient, type WriterEffort, type WriterSettings, type WriterUsage, } from './probabilistic/writer.js';
-export { ESTIMATED_DRAFT_OUTPUT_TOKENS, checkDraftSecrets, draftSceneProse, estimateDraft, renderDraftEstimateMarkdown, renderDraftPrompt, resolveDrafterSettings, type DraftEstimate, type DraftInput, type DraftProseResult, type DrafterSettings, type PriorChapterProse, } from './probabilistic/drafter.js';
+export { ESTIMATED_DRAFT_OUTPUT_TOKENS, checkDraftSecrets, draftSceneProse, estimateDraft, renderDraftEstimateMarkdown, renderDraftPrompt, resolveDrafterSettings, prepareDraftInput, draftScene, type DraftSceneOptions, type DraftSceneResult, type PrepareDraftOptions, type PrepareDraftResult, type DraftEstimate, type DraftInput, type DraftProseResult, type DrafterSettings, type PriorChapterProse, } from './probabilistic/drafter.js';
 export interface LintResult {
     diagnostics: Diagnostic[];
     /** `false` when any diagnostic is an error: the verdict `pinakes lint` exits 1 on. */

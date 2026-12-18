@@ -11,10 +11,16 @@
  *   (`pinakes_context` locked to `fullState: false`, `pinakes_brief`,
  *   `pinakes_sample`, `pinakes_compose`). It literally cannot call Author-Mode
  *   editorial tools or inspect `interiority/` / future chapters.
- * - `mode: 'author'` exposes the full editorial and canon suite.
+ * - `mode: 'author'` exposes the full editorial and canon suite, and
+ *   `pinakes_draft` when the host supplies a drafter client.
+ *
+ * `pinakes_draft` is author-only and opt-in because it spends the host's API
+ * key on a handoff the caller supplies: on a scene endpoint, any allowed DID
+ * could use it as a paid, general-purpose model.
  */
 import type { Universe } from '../index.js';
 import type { DecisionScorer } from '../probabilistic/scorer.js';
+import type { WriterClient } from '../probabilistic/writer.js';
 export type McpMode = 'scene' | 'author';
 export interface McpToolDefinition {
     name: string;
@@ -39,6 +45,11 @@ export interface PinakesMcpServerOptions {
     getUniverse: () => Promise<Universe> | Universe;
     /** Optional scorer provider (e.g. Cloudflare Workers AI binding or mock). */
     getScorer?: (tier: 'flash' | 'deep') => DecisionScorer | undefined;
+    /**
+     * Supplies the Anthropic client for `pinakes_draft`. Without it the tool is
+     * not offered. It may throw (no key), which the call reports as an error.
+     */
+    getDrafterClient?: () => WriterClient;
     /** Optional host-specific tools (e.g. `pinakes_sync` on Cloudflare Workers). */
     extraTools?: McpExtraTool[];
 }
@@ -63,6 +74,7 @@ export declare class PinakesMcpServer {
     private readonly version;
     private readonly getUniverse;
     private readonly getScorer?;
+    private readonly getDrafterClient?;
     private readonly extraTools;
     constructor(options: PinakesMcpServerOptions);
     listTools(): McpToolDefinition[];

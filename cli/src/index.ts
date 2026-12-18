@@ -18,6 +18,36 @@ import { buildContext, renderMarkdown, type ContextBundle, type CodexSection } f
 import { buildProseReports, type ProseReport } from './prose/check.js';
 import { computeAffectState, type AffectState, type AffectTraitProblem } from './compiler/affect-dynamics.js';
 import { isCalendarDate } from './linter/stretches.js';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import { initUniverse, type InitResult } from './init.js';
+
+export type { InitResult };
+
+export interface InitOptions {
+  /** A template directory to copy instead of the starter universe pinakes ships. */
+  templateDir?: string;
+}
+
+/**
+ * Copies the starter universe (or `templateDir`) into `dest`, as `pinakes init`
+ * does. Writes nothing if any file would be replaced: check `conflicts`.
+ * Throws when the template can't be found or `dest` is a file.
+ */
+export function init(dest: string, options: InitOptions = {}): InitResult {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  // The build copies template/ next to index.js; running from src/ (no build)
+  // finds the repository's own template/ instead.
+  const src =
+    options.templateDir ??
+    [path.join(here, 'template'), path.resolve(here, '../../template')].find((d) => fs.existsSync(d));
+  if (!src || !fs.existsSync(src)) throw new Error(`Template folder not found${options.templateDir ? `: ${options.templateDir}` : ''}.`);
+  const target = path.resolve(dest);
+  if (fs.existsSync(target) && !fs.statSync(target).isDirectory()) {
+    throw new Error(`${target} exists and is not a directory.`);
+  }
+  return initUniverse(src, target);
+}
 
 export { MemoryFS, nodeFS, type UniverseFS };
 
@@ -115,6 +145,12 @@ export {
   renderDraftEstimateMarkdown,
   renderDraftPrompt,
   resolveDrafterSettings,
+  prepareDraftInput,
+  draftScene,
+  type DraftSceneOptions,
+  type DraftSceneResult,
+  type PrepareDraftOptions,
+  type PrepareDraftResult,
   type DraftEstimate,
   type DraftInput,
   type DraftProseResult,

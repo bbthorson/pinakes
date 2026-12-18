@@ -11,10 +11,16 @@
  *   (`pinakes_context` locked to `fullState: false`, `pinakes_brief`,
  *   `pinakes_sample`, `pinakes_compose`). It literally cannot call Author-Mode
  *   editorial tools or inspect `interiority/` / future chapters.
- * - `mode: 'author'` exposes the full editorial and canon suite.
+ * - `mode: 'author'` exposes the full editorial and canon suite, and
+ *   `pinakes_draft` when the host supplies a drafter client.
+ *
+ * `pinakes_draft` is author-only and opt-in because it spends the host's API
+ * key on a handoff the caller supplies: on a scene endpoint, any allowed DID
+ * could use it as a paid, general-purpose model.
  */
 import type { Universe } from '../index.js';
 import type { DecisionScorer } from '../probabilistic/scorer.js';
+import type { WriterClient } from '../probabilistic/writer.js';
 import type { TemporalLens } from '../review/slices.js';
 import { TEMPORAL_LENSES, renderReviewSliceMarkdown } from '../review/slices.js';
 import { renderMarkdown } from '../context/bundle.js';
@@ -32,6 +38,7 @@ import {
   composeNarrator,
   reviewSlices,
   reviewPrepass,
+  draftScene,
 } from '../index.js';
 
 export type McpMode = 'scene' | 'author';
@@ -59,6 +66,11 @@ export interface PinakesMcpServerOptions {
   getUniverse: () => Promise<Universe> | Universe;
   /** Optional scorer provider (e.g. Cloudflare Workers AI binding or mock). */
   getScorer?: (tier: 'flash' | 'deep') => DecisionScorer | undefined;
+  /**
+   * Supplies the Anthropic client for `pinakes_draft`. Without it the tool is
+   * not offered. It may throw (no key), which the call reports as an error.
+   */
+  getDrafterClient?: () => WriterClient;
   /** Optional host-specific tools (e.g. `pinakes_sync` on Cloudflare Workers). */
   extraTools?: McpExtraTool[];
 }
@@ -235,6 +247,24 @@ const AUTHOR_TOOLS: McpToolDefinition[] = [
   },
 ];
 
+const DRAFT_TOOL: McpToolDefinition = {
+  name: 'pinakes_draft',
+  description:
+    "Draft a scene's prose with the blind narrator drafter from a composed handoff (pinakes_compose with format json), the writing guide and prior chapters' prose. Calls the Anthropic API on the host's key; refuses prose that leaks an active held secret. Writes nothing.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      handoff: { type: 'object', description: 'Narrator handoff bundle JSON, as pinakes_compose returns with format json' },
+      story: { type: 'string', description: "Story directory or book key for prior chapters; defaults to the handoff's book" },
+      model: { type: 'string' },
+      effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
+      priorChapters: { type: 'integer', minimum: 0, description: 'Prior chapters of prose to send; 0 sends none' },
+      estimate: { type: 'boolean', description: 'Count tokens and price the draft; generate nothing' },
+    },
+    required: ['handoff'],
+  },
+};
+
 function okText(text: string): McpToolCallResult {
   return { content: [{ type: 'text', text }] };
 }
@@ -248,6 +278,7 @@ export class PinakesMcpServer {
   private readonly version: string;
   private readonly getUniverse: () => Promise<Universe> | Universe;
   private readonly getScorer?: (tier: 'flash' | 'deep') => DecisionScorer | undefined;
+  private readonly getDrafterClient?: () => WriterClient;
   private readonly extraTools: Map<string, McpExtraTool>;
 
   constructor(options: PinakesMcpServerOptions) {
@@ -255,11 +286,15 @@ export class PinakesMcpServer {
     this.version = options.version ?? '1.1.0';
     this.getUniverse = options.getUniverse;
     this.getScorer = options.getScorer;
+    this.getDrafterClient = options.getDrafterClient;
     this.extraTools = new Map((options.extraTools ?? []).map((t) => [t.definition.name, t]));
   }
 
   public listTools(): McpToolDefinition[] {
-    const base = this.mode === 'author' ? [...SCENE_TOOLS, ...AUTHOR_TOOLS] : [...SCENE_TOOLS];
+    const base =
+      this.mode === 'author'
+        ? [...SCENE_TOOLS, ...AUTHOR_TOOLS, ...(this.getDrafterClient ? [DRAFT_TOOL] : [])]
+        : [...SCENE_TOOLS];
     const extras = [...this.extraTools.values()].map((t) => t.definition);
     return [...base, ...extras];
   }
@@ -343,6 +378,32 @@ export class PinakesMcpServer {
             ? JSON.stringify(res.bundle, null, 2)
             : renderNarratorBundleMarkdown(res.bundle)
         );
+      }
+
+      if (name === 'pinakes_draft') {
+        const handoff = args.handoff;
+        if (!handoff || typeof handoff !== 'object' || !handoff.pov || !Array.isArray(handoff.others)) {
+          return errText('pinakes_draft: `handoff` must be a narrator handoff bundle (pinakes_compose with format json).');
+        }
+        let client: WriterClient;
+        try {
+          client = this.getDrafterClient!();
+        } catch (e: any) {
+          return errText(`pinakes_draft: ${e?.message ?? String(e)}`);
+        }
+        const res = await draftScene(universe, {
+          handoff,
+          story: args.story ? String(args.story) : undefined,
+          model: args.model ? String(args.model) : undefined,
+          effort: args.effort,
+          priorChapters: args.priorChapters !== undefined ? Number(args.priorChapters) : undefined,
+          estimate: Boolean(args.estimate),
+          client,
+        });
+        const notes = res.warnings.map((w) => `Warning: ${w}`);
+        if (!res.ok) return errText([...res.errors, ...notes].join('\n'));
+        if (res.estimate) return okText(JSON.stringify({ estimate: res.estimate, warnings: res.warnings }, null, 2));
+        return okText([...notes, ...(notes.length ? [''] : []), res.draft ?? ''].join('\n'));
       }
 
       if (name === 'pinakes_lint') {

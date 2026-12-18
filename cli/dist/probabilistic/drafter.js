@@ -1,6 +1,20 @@
+/**
+ * The blind narrator drafter (`pinakes draft` / `pinakes scene --stage draft`).
+ *
+ * Drafts scene prose from the composed narrator handoff, writing guide, and
+ * optional prior chapter prose—and nothing else. Because it never reads the
+ * outline, `interiority/`, or non-POV `knows:` entries, it enforces the
+ * third-person-limited narrator firewall structurally.
+ *
+ * Fails closed: no key, a refusal, a `max_tokens` stop, empty output, or an
+ * active `heldSecrets` / `doNotReveal` leak in the prose is an error.
+ */
+import path from 'path';
+import { getBookKeyFromDir } from '../compiler/first-appearances.js';
+import { openInput as open } from '../universe.js';
 import { renderNarratorBundleMarkdown } from './compose.js';
-import { isConstraintActive } from './brief.js';
-import { PRICES_CHECKED, priceFor, } from './writer.js';
+import { collectConstraintRules, isConstraintActive } from './brief.js';
+import { PRICES_CHECKED, createWriterClient, priceFor, } from './writer.js';
 /**
  * Output tokens an estimate assumes for a scene draft: ~2,000–2,500 words of
  * prose plus thinking.
@@ -190,4 +204,127 @@ export function renderDraftEstimateMarkdown(est) {
         '',
         `Batch API: ${money(est.batchCost)}. Output assumes ${ESTIMATED_DRAFT_OUTPUT_TOKENS} tokens for the scene draft, thinking included. Prices checked ${est.pricesChecked}.`,
     ].join('\n') + '\n';
+}
+/**
+ * Finds the one story a drafter request names. An exact directory name or
+ * book key wins; otherwise a substring must match exactly one story, because
+ * `book1` also matches `book10` and the drafter would then imitate the wrong
+ * book's prose without anyone knowing.
+ */
+function matchDraftStory(u, needle) {
+    const n = needle.trim().toLowerCase();
+    const stories = u.engine.getStories();
+    const exact = stories.filter((s) => path.basename(s).toLowerCase() === n || getBookKeyFromDir(s) === n);
+    if (exact.length === 1)
+        return { dir: exact[0] };
+    const loose = exact.length ? exact : stories.filter((s) => path.basename(s).toLowerCase().includes(n));
+    if (loose.length === 1)
+        return { dir: loose[0] };
+    if (!loose.length)
+        return { error: `draft: no story matches '${needle}', so its prior chapters can't be sent. Fix the story, or set priorChapters to 0.` };
+    return {
+        error: `draft: '${needle}' matches more than one story (${loose.map((s) => path.basename(s)).join(', ')}). Name the story directory or book key exactly.`,
+    };
+}
+/**
+ * Builds what the drafter sees: the handoff, the writing guide's full text,
+ * and the prior chapters' prose. Shared by the scene file's draft stage and
+ * `draftScene`, so both send the same thing.
+ *
+ * Fails closed: a writing guide the handoff names but that can't be read, or
+ * prior chapters that were asked for but can't be located (no story, an
+ * ambiguous story, a chapter that isn't a number), is an error. Drafting
+ * without them would quietly lose the voice the author asked the drafter to
+ * match. Fewer prior chapters than asked, where earlier chapters exist but
+ * have no prose yet, is only a warning: drafting out of order is legitimate.
+ */
+export function prepareDraftInput(input, handoff, options) {
+    const u = open(input);
+    const errors = [];
+    const warnings = [];
+    let writingGuideContent = handoff.writingGuide?.content;
+    if (!writingGuideContent?.trim() && handoff.writingGuide?.path) {
+        const abs = path.resolve(u.root, handoff.writingGuide.path);
+        if (u.engine.ufs.exists(abs)) {
+            writingGuideContent = u.engine.ufs.readFile(abs).trim();
+        }
+        else {
+            errors.push(`draft: the handoff names the writing guide ${handoff.writingGuide.path}, but it can't be read.`);
+        }
+    }
+    const priorChapters = [];
+    const count = options.priorChapters;
+    if (count > 0) {
+        const storyName = options.story ?? handoff.book;
+        const chapterRaw = options.chapter ?? handoff.chapter;
+        const targetNum = typeof chapterRaw === 'number' ? chapterRaw : Number(String(chapterRaw ?? '').trim());
+        if (!storyName) {
+            errors.push('draft: prior chapters were asked for, but no story or book is given. Set the story, or set priorChapters to 0.');
+        }
+        else if (chapterRaw === undefined || String(chapterRaw).trim() === '' || !Number.isFinite(targetNum)) {
+            errors.push(`draft: prior chapters were asked for, but chapter '${chapterRaw ?? ''}' isn't a number. Set priorChapters to 0 to draft without them.`);
+        }
+        else {
+            const matched = matchDraftStory(u, storyName);
+            if (matched.error) {
+                errors.push(matched.error);
+            }
+            else {
+                const earlier = u.engine
+                    .loadChapters(matched.dir)
+                    .filter((ch) => typeof ch.chapterNum === 'number' && ch.chapterNum < targetNum)
+                    .sort((a, b) => Number(a.chapterNum) - Number(b.chapterNum));
+                const withProse = earlier.filter((ch) => ch.body.trim().length > 0);
+                priorChapters.push(...withProse.slice(-count).map((ch) => ({ chapterNum: ch.chapterNum, title: ch.title, body: ch.body })));
+                const wanted = Math.min(count, earlier.length);
+                if (priorChapters.length < wanted) {
+                    warnings.push(`draft: asked for ${count} prior chapter(s) before chapter ${targetNum}, but only ${priorChapters.length} have prose yet.`);
+                }
+            }
+        }
+    }
+    if (errors.length)
+        return { errors, warnings };
+    return {
+        input: { handoff, ...(writingGuideContent ? { writingGuideContent } : {}), priorChapters },
+        errors,
+        warnings,
+    };
+}
+/**
+ * Drafts a scene's prose from a composed handoff, without a scene directory:
+ * the library and MCP route to the blind narrator drafter. Writes nothing.
+ */
+export async function draftScene(input, options) {
+    const u = open(input);
+    const settings = resolveDrafterSettings(u.config, {
+        model: options.model,
+        effort: options.effort,
+        priorChapters: options.priorChapters,
+    });
+    const prepared = prepareDraftInput(u, options.handoff, { story: options.story, priorChapters: settings.priorChapters });
+    const { errors, warnings } = prepared;
+    if (!prepared.input)
+        return { ok: false, errors, warnings };
+    let client;
+    try {
+        client = options.client ?? createWriterClient(settings.apiKeyEnv);
+    }
+    catch {
+        // createWriterClient's message names the move writer's setting; this is the drafter's.
+        return {
+            ok: false,
+            errors: [...errors, `draft: no drafter key: set ${settings.apiKeyEnv} (probabilistic.drafter.apiKeyEnv).`],
+            warnings,
+        };
+    }
+    if (options.estimate) {
+        const estimate = await estimateDraft(client, prepared.input, settings);
+        return { ok: true, errors, warnings, estimate };
+    }
+    const res = await draftSceneProse(client, prepared.input, settings, collectConstraintRules(u.config));
+    if (!res.ok || !res.draft) {
+        return { ok: false, errors: [...errors, res.error ?? 'draft: the drafter failed.'], warnings, model: res.model, usage: res.usage };
+    }
+    return { ok: true, errors, warnings, draft: res.draft, model: res.model, usage: res.usage };
 }

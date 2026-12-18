@@ -15,6 +15,28 @@ import { buildContext, renderMarkdown } from './context/bundle.js';
 import { buildProseReports } from './prose/check.js';
 import { computeAffectState } from './compiler/affect-dynamics.js';
 import { isCalendarDate } from './linter/stretches.js';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import { initUniverse } from './init.js';
+/**
+ * Copies the starter universe (or `templateDir`) into `dest`, as `pinakes init`
+ * does. Writes nothing if any file would be replaced: check `conflicts`.
+ * Throws when the template can't be found or `dest` is a file.
+ */
+export function init(dest, options = {}) {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    // The build copies template/ next to index.js; running from src/ (no build)
+    // finds the repository's own template/ instead.
+    const src = options.templateDir ??
+        [path.join(here, 'template'), path.resolve(here, '../../template')].find((d) => fs.existsSync(d));
+    if (!src || !fs.existsSync(src))
+        throw new Error(`Template folder not found${options.templateDir ? `: ${options.templateDir}` : ''}.`);
+    const target = path.resolve(dest);
+    if (fs.existsSync(target) && !fs.statSync(target).isDirectory()) {
+        throw new Error(`${target} exists and is not a directory.`);
+    }
+    return initUniverse(src, target);
+}
 export { MemoryFS, nodeFS };
 // Named, not `export *`: everything listed is a compatibility promise, and the
 // affect module's internals should stay free to change.
@@ -24,7 +46,7 @@ import { openUniverse, openMemoryUniverse, openInput as open } from './universe.
 export { openUniverse, openMemoryUniverse };
 export { briefBundles, sampleBrief, sampleBriefs, sceneRun, composeNarrator, SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, KNOWS_HEADING, AFTER_HEADING, runScene, mapLimit, loadSceneSpec, characterSlug, } from './probabilistic/scene.js';
 export { MODEL_PRICES, PRICES_CHECKED, ESTIMATED_OUTPUT_TOKENS, MOVES_OUTPUT_SCHEMA, createWriterClient, estimateMoves, priceFor, renderEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, } from './probabilistic/writer.js';
-export { ESTIMATED_DRAFT_OUTPUT_TOKENS, checkDraftSecrets, draftSceneProse, estimateDraft, renderDraftEstimateMarkdown, renderDraftPrompt, resolveDrafterSettings, } from './probabilistic/drafter.js';
+export { ESTIMATED_DRAFT_OUTPUT_TOKENS, checkDraftSecrets, draftSceneProse, estimateDraft, renderDraftEstimateMarkdown, renderDraftPrompt, resolveDrafterSettings, prepareDraftInput, draftScene, } from './probabilistic/drafter.js';
 /** Runs every continuity check `pinakes lint` runs. Never writes or deletes anything. */
 export function lint(input) {
     const u = open(input);

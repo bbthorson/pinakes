@@ -8,7 +8,7 @@ Pinakes ships a shared **Model Context Protocol (MCP)** tool registry that enfor
 ## Two Firewall Modes
 
 - **Scene Mode (`--mode scene` / `/mcp/scene`)** — safe for character and drafting agents. Exposes *only* backward-looking, POV-safe tools: `pinakes_context` (hard-locked to `fullState: false`), `pinakes_brief`, `pinakes_sample`, and `pinakes_compose`. Author-Mode tools are rejected by the server.
-- **Author Mode (`--mode author` / `/mcp/author`)** — full editorial and canon suite: all Scene-Mode tools plus `pinakes_lint`, `pinakes_prose_check`, `pinakes_first_appearances`, `pinakes_review_slice`, `pinakes_review_prepass`, and (on Cloudflare Workers) `pinakes_sync`.
+- **Author Mode (`--mode author` / `/mcp/author`)** — full editorial and canon suite: all Scene-Mode tools plus `pinakes_lint`, `pinakes_prose_check`, `pinakes_first_appearances`, `pinakes_review_slice`, `pinakes_review_prepass`, `pinakes_draft` (local `pinakes mcp` only: it spends the host's Anthropic key, so the Worker doesn't offer it), and (on Cloudflare Workers) `pinakes_sync`.
 
 ## Local MCP Server (`pinakes mcp`)
 

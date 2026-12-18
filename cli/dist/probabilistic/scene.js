@@ -18,7 +18,7 @@ import { MOVE_IDS, sampleCharacterMove } from './sampler.js';
 import { composeNarratorBundle, renderNarratorBundleMarkdown, stripToObservableSurface, } from './compose.js';
 import { createDecisionScorer, scoreBriefWithScorer } from './scorer.js';
 import { createWriterClient, estimateMoves, resolveWriterSettings, writeCharacterMoves, } from './writer.js';
-import { draftSceneProse, estimateDraft, resolveDrafterSettings, } from './drafter.js';
+import { draftSceneProse, estimateDraft, resolveDrafterSettings, prepareDraftInput, } from './drafter.js';
 /** Assembles Scene-Mode 3-Move Character Brief prompt bundles with the information firewall enforced. */
 export function briefBundles(input, request) {
     const u = open(input);
@@ -505,38 +505,17 @@ export async function runScene(options) {
         effort: spec.drafter?.effort,
         priorChapters: spec.drafter?.priorChapters,
     });
-    const loadPriorChapters = (count) => {
-        if (count <= 0)
-            return [];
-        const targetNum = typeof spec.chapter === 'number' ? spec.chapter : Number(String(spec.chapter).trim());
-        if (!Number.isFinite(targetNum))
-            return [];
-        const needle = spec.story.toLowerCase();
-        const matchedStory = u.engine
-            .getStories()
-            .find((s) => path.basename(s).toLowerCase().includes(needle) || getBookKeyFromDir(s) === needle);
-        if (!matchedStory)
-            return [];
-        return u.engine
-            .loadChapters(matchedStory)
-            .filter((ch) => typeof ch.chapterNum === 'number' && ch.chapterNum < targetNum && ch.body.trim().length > 0)
-            .sort((a, b) => Number(a.chapterNum) - Number(b.chapterNum))
-            .slice(-count)
-            .map((ch) => ({ chapterNum: ch.chapterNum, title: ch.title, body: ch.body }));
-    };
-    const buildDraftInput = (bundle) => {
-        let writingGuideContent = bundle.writingGuide?.content;
-        if (!writingGuideContent && bundle.writingGuide?.path) {
-            const abs = path.resolve(u.root, bundle.writingGuide.path);
-            if (u.engine.ufs.exists(abs)) {
-                writingGuideContent = u.engine.ufs.readFile(abs).trim();
-            }
-        }
-        return {
-            handoff: bundle,
-            ...(writingGuideContent ? { writingGuideContent } : {}),
-            priorChapters: loadPriorChapters(drafterSettings.priorChapters),
-        };
+    // Prior chapters come from the scene file's story, not `handoff.book`: a
+    // handoff composed without moves on disk carries no book.
+    const prepareDraft = (bundle) => {
+        const prepared = prepareDraftInput(u, bundle, {
+            story: spec.story,
+            chapter: spec.chapter,
+            priorChapters: drafterSettings.priorChapters,
+        });
+        warnings.push(...prepared.warnings);
+        errors.push(...prepared.errors);
+        return prepared.input;
     };
     // `--estimate`: price the draft stage (when `--stage draft`) or the moves stage.
     if (estimateOnlyDraft) {
@@ -545,6 +524,10 @@ export async function runScene(options) {
             errors.push('handoff.json is missing. Run the compose stage first.');
             return finish(false);
         }
+        // Before the key: a story that can't be found is worth knowing without one.
+        const draftInput = prepareDraft(savedHandoff);
+        if (!draftInput)
+            return finish(false);
         let client;
         try {
             client = options.drafterClient ?? options.writerClient ?? createWriterClient(drafterSettings.apiKeyEnv);
@@ -553,7 +536,7 @@ export async function runScene(options) {
             errors.push(e.message);
             return finish(false);
         }
-        const draftEstimate = await estimateDraft(client, buildDraftInput(savedHandoff), drafterSettings);
+        const draftEstimate = await estimateDraft(client, draftInput, drafterSettings);
         manifest.draftEstimate = draftEstimate;
         return finish(true, { draftEstimate });
     }
@@ -820,6 +803,9 @@ export async function runScene(options) {
             draft = fs.readFileSync(draftAbs, 'utf-8');
         }
         else {
+            const draftInput = prepareDraft(handoffObj);
+            if (!draftInput)
+                return finish(false);
             let client;
             try {
                 client = options.drafterClient ?? options.writerClient ?? createWriterClient(drafterSettings.apiKeyEnv);
@@ -828,7 +814,7 @@ export async function runScene(options) {
                 errors.push(e.message);
                 return finish(false);
             }
-            const res = await draftSceneProse(client, buildDraftInput(handoffObj), drafterSettings, rules);
+            const res = await draftSceneProse(client, draftInput, drafterSettings, rules);
             manifest.draft = {
                 ...(manifest.draft ?? {}),
                 ...(res.model ? { model: res.model } : {}),

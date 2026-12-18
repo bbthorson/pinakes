@@ -8,6 +8,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { chapter, withUniverse } from './helpers.ts';
 import * as pinakes from '@bbthorson/pinakes';
@@ -114,5 +115,34 @@ describe('compiled register expressions', () => {
       assert.equal(event.registerExpr, 'under-pressure → private');
       assert.equal(event.state, value);
     });
+  });
+});
+
+describe('init', () => {
+  test('copies the shipped starter universe, and writes nothing over an existing one', () => {
+    const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'pinakes-init-lib-'));
+    try {
+      const first = pinakes.init(dest);
+      assert.deepEqual(first.conflicts, []);
+      assert.ok(first.created.includes('pinakes.yaml'));
+      assert.equal(pinakes.lint(dest).ok, true);
+
+      const second = pinakes.init(dest);
+      assert.ok(second.conflicts.includes('pinakes.yaml'));
+      assert.deepEqual(second.created, []);
+    } finally {
+      fs.rmSync(dest, { recursive: true, force: true });
+    }
+  });
+
+  test('throws when the destination is a file', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinakes-init-lib-'));
+    try {
+      const file = path.join(dir, 'f');
+      fs.writeFileSync(file, '');
+      assert.throws(() => pinakes.init(file), /not a directory/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
