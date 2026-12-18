@@ -118,8 +118,8 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     }[];
     id: string;
     chapter: string | number;
-    asOf: string;
     pov: string;
+    asOf: string;
     story: string;
     scorer?: "clef" | "llm" | "mock" | "clef-flash" | undefined;
     floor?: number | undefined;
@@ -155,8 +155,8 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     }[];
     id: string;
     chapter: string | number;
-    asOf: string;
     pov: string;
+    asOf: string;
     story: string;
     scorer?: "clef" | "llm" | "mock" | "clef-flash" | undefined;
     floor?: number | undefined;
@@ -192,8 +192,8 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     }[];
     id: string;
     chapter: string | number;
-    asOf: string;
     pov: string;
+    asOf: string;
     story: string;
     scorer?: "clef" | "llm" | "mock" | "clef-flash" | undefined;
     floor?: number | undefined;
@@ -229,8 +229,8 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     }[];
     id: string;
     chapter: string | number;
-    asOf: string;
     pov: string;
+    asOf: string;
     story: string;
     scorer?: "clef" | "llm" | "mock" | "clef-flash" | undefined;
     floor?: number | undefined;

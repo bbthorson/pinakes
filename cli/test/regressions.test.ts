@@ -326,3 +326,40 @@ describe('one rule for which story a --story value names', () => {
     );
   });
 });
+
+// No test made this rule fire until the rules were split into modules.
+describe('co-presence-conflict', () => {
+  const registry = `characters:
+  - id: char.emma
+    type: character
+    displayName: Emma
+places:
+  - id: place.bar
+    type: place
+    displayName: The Bar
+  - id: place.park
+    type: place
+    displayName: The Park
+`;
+  const at = (num: number, place: string) =>
+    chapter({ num, date: '2026-10-01' }).replace('location: ["The Bar"]', `location: ["${place}"]`);
+
+  test('warns when a character is in two registered places on the same date', () => {
+    withUniverse({ 'codex/entities.yaml': registry, 'stories/01_book/chapters/02_two.md': at(2, 'The Park') }, (root) => {
+      const { status, output } = run(root, 'lint');
+      assert.equal(status, 0, output);
+      assert.match(output, /\[co-presence-conflict\] 🟡 WARNING: Co-presence conflict: Character 'Emma' is present in Chapter 1 and Chapter 2/);
+    });
+  });
+
+  test('says nothing when one chapter names no registered place (#12)', () => {
+    withUniverse(
+      { 'codex/entities.yaml': registry, 'stories/01_book/chapters/02_two.md': at(2, 'In transit') },
+      (root) => {
+        appendConfig(root, 'rules:\n  unresolved-entities: "off"\n');
+        const { output } = run(root, 'lint');
+        assert.doesNotMatch(output, /co-presence-conflict/);
+      }
+    );
+  });
+});
