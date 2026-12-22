@@ -4,7 +4,7 @@ import { renderCharacterBriefPrompt } from '../probabilistic/brief.js';
 import { renderNarratorBundleMarkdown } from '../probabilistic/compose.js';
 import { filterLedgerBeforeChapter, renderFirstAppearancesMarkdown } from '../compiler/first-appearances.js';
 import { renderMergedFindingsMarkdown } from '../review/findings.js';
-import { lint, context, proseCheck, firstAppearances, briefBundles, sampleBrief, composeNarrator, reviewSlices, reviewPrepass, draftScene, } from '../index.js';
+import { lint, context, proseCheck, firstAppearances, briefBundles, sampleBrief, composeNarrator, reviewSlices, reviewPrepass, draftScene, replyAsCharacter, } from '../index.js';
 const SCENE_TOOLS = [
     {
         name: 'pinakes_context',
@@ -169,6 +169,32 @@ const DRAFT_TOOL = {
         required: ['handoff'],
     },
 };
+const REPLY_TOOL = {
+    name: 'pinakes_reply',
+    description: "One character answers one inbound message (a mention or a DM), in their voice as of a story date. Returns JSON: status 'reply' with the text to post, 'silence' when the character shouldn't answer (a private register that day), or 'error'. Only the chosen move's spoken line is returned; it is checked against held-secret rules and the length limit. The message is treated as untrusted, quoted text. Calls the Anthropic API on the caller's key.",
+    inputSchema: {
+        type: 'object',
+        properties: {
+            character: { type: 'string', description: 'Registry name or id of the character answering' },
+            story: { type: 'string', description: 'Story directory or book key' },
+            asOf: { type: 'string', description: 'Story date, YYYY-MM-DD: what the character can know' },
+            chapter: { type: ['number', 'string'], description: 'Chapter horizon: this chapter and later ones are left out' },
+            inbound: {
+                type: 'object',
+                properties: {
+                    text: { type: 'string' },
+                    author: { type: 'string', description: 'Sender handle' },
+                    uri: { type: 'string', description: 'Message AT URI; seeds the draw, so a retry draws the same move' },
+                },
+                required: ['text'],
+            },
+            presence: { type: 'string', enum: ['in-room', 'remote'], default: 'remote' },
+            model: { type: 'string' },
+            effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
+        },
+        required: ['character', 'story', 'asOf', 'chapter', 'inbound'],
+    },
+};
 function okText(text) {
     return { content: [{ type: 'text', text }] };
 }
@@ -181,6 +207,7 @@ export class PinakesMcpServer {
     getUniverse;
     getScorer;
     getDrafterClient;
+    getReplyWriterClient;
     extraTools;
     constructor(options) {
         this.mode = options.mode;
@@ -188,12 +215,14 @@ export class PinakesMcpServer {
         this.getUniverse = options.getUniverse;
         this.getScorer = options.getScorer;
         this.getDrafterClient = options.getDrafterClient;
+        this.getReplyWriterClient = options.getReplyWriterClient;
         this.extraTools = new Map((options.extraTools ?? []).map((t) => [t.definition.name, t]));
     }
     listTools() {
+        const reply = this.getReplyWriterClient ? [REPLY_TOOL] : [];
         const base = this.mode === 'author'
-            ? [...SCENE_TOOLS, ...AUTHOR_TOOLS, ...(this.getDrafterClient ? [DRAFT_TOOL] : [])]
-            : [...SCENE_TOOLS];
+            ? [...SCENE_TOOLS, ...reply, ...AUTHOR_TOOLS, ...(this.getDrafterClient ? [DRAFT_TOOL] : [])]
+            : [...SCENE_TOOLS, ...reply];
         const extras = [...this.extraTools.values()].map((t) => t.definition);
         return [...base, ...extras];
     }
@@ -266,6 +295,38 @@ export class PinakesMcpServer {
                 return okText(args.format === 'json'
                     ? JSON.stringify(res.bundle, null, 2)
                     : renderNarratorBundleMarkdown(res.bundle));
+            }
+            if (name === 'pinakes_reply') {
+                const inbound = args.inbound;
+                if (!inbound || typeof inbound !== 'object' || typeof inbound.text !== 'string') {
+                    return errText('pinakes_reply: `inbound` must be an object with a `text` string.');
+                }
+                let client;
+                try {
+                    client = this.getReplyWriterClient();
+                }
+                catch (e) {
+                    return errText(`pinakes_reply: ${e?.message ?? String(e)}`);
+                }
+                const res = await replyAsCharacter(universe, {
+                    character: String(args.character ?? ''),
+                    story: String(args.story ?? ''),
+                    asOf: String(args.asOf ?? ''),
+                    chapter: args.chapter,
+                    inbound: {
+                        text: inbound.text,
+                        ...(typeof inbound.author === 'string' ? { author: inbound.author } : {}),
+                        ...(typeof inbound.uri === 'string' ? { uri: inbound.uri } : {}),
+                    },
+                    presence: args.presence === 'in-room' ? 'in-room' : 'remote',
+                    client,
+                    scorer: this.getScorer?.('deep'),
+                    model: args.model ? String(args.model) : undefined,
+                    effort: args.effort,
+                });
+                // Silence is an answer, not a failure: only an error sets isError.
+                const out = { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }] };
+                return res.status === 'error' ? { ...out, isError: true } : out;
             }
             if (name === 'pinakes_draft') {
                 const handoff = args.handoff;

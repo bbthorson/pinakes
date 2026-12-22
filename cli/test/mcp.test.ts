@@ -153,7 +153,12 @@ describe('PinakesMcpServer firewall & JSON-RPC 2.0', () => {
       const lines = res.stdout.trim().split('\n').map((l) => JSON.parse(l));
       assert.equal(lines.length, 2);
       assert.equal(lines[0].result.serverInfo.name, 'pinakes-mcp-scene');
-      assert.equal(lines[1].result.tools.length, 4);
+      // The four firewalled scene tools, plus pinakes_reply: local stdio offers
+      // it with this machine's move-writer key. Never an Author-Mode tool.
+      assert.deepEqual(
+        lines[1].result.tools.map((t: { name: string }) => t.name).sort(),
+        ['pinakes_brief', 'pinakes_compose', 'pinakes_context', 'pinakes_reply', 'pinakes_sample']
+      );
     });
   });
 });

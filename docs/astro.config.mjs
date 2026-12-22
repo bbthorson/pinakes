@@ -37,6 +37,7 @@ export default defineConfig({
             { label: 'sample', slug: 'commands/sample' },
             { label: 'compose', slug: 'commands/compose' },
             { label: 'draft', slug: 'commands/draft' },
+            { label: 'reply', slug: 'commands/reply' },
             { label: 'scene-run', slug: 'commands/scene-run' },
             { label: 'review', slug: 'commands/review' },
             { label: 'calibrate', slug: 'commands/calibrate' },

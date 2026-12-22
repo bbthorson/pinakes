@@ -120,6 +120,14 @@ export declare function resolveWriterSettings(config: Config, bundle: Pick<Chara
 }): WriterSettings;
 /** Builds the real client. No key in `apiKeyEnv` is an error, never a fallback. */
 export declare function createWriterClient(apiKeyEnv: string): WriterClient;
+/**
+ * Builds the real client from a key the caller holds, for a host that is
+ * handed one per request (the hosted worker's `X-Anthropic-Key`) and must not
+ * put it in its environment. An empty key is an error, never a fallback to
+ * the SDK's own `ANTHROPIC_API_KEY` lookup: on a shared host that would bill
+ * the operator for someone else's call.
+ */
+export declare function writerClientForKey(apiKey: string): WriterClient;
 export declare function priceFor(model: string, inputTokens: number, outputTokens: number): number | undefined;
 /**
  * Writes one character's brief. The request carries exactly

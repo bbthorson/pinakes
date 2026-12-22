@@ -14,6 +14,11 @@
  * - `mode: 'author'` exposes the full editorial and canon suite, and
  *   `pinakes_draft` when the host supplies a drafter client.
  *
+ * `pinakes_reply` is offered in both modes when the host supplies a writer
+ * client. Unlike `pinakes_draft` it is safe on the scene endpoint: it builds
+ * its own firewalled brief from the as-of bundle, so a caller can't hand the
+ * writer anything, and the caller's own key pays for it.
+ *
  * `pinakes_draft` is author-only and opt-in because it spends the host's API
  * key on a handoff the caller supplies: on a scene endpoint, any allowed DID
  * could use it as a paid, general-purpose model.
@@ -39,6 +44,7 @@ import {
   reviewSlices,
   reviewPrepass,
   draftScene,
+  replyAsCharacter,
 } from '../index.js';
 
 export type McpMode = 'scene' | 'author';
@@ -71,6 +77,12 @@ export interface PinakesMcpServerOptions {
    * not offered. It may throw (no key), which the call reports as an error.
    */
   getDrafterClient?: () => WriterClient;
+  /**
+   * Supplies the Anthropic client for `pinakes_reply`, per call: a hosted
+   * server builds it from the caller's own key. Without it the tool is not
+   * offered. It may throw (no key), which the call reports as an error.
+   */
+  getReplyWriterClient?: () => WriterClient;
   /** Optional host-specific tools (e.g. `pinakes_sync` on Cloudflare Workers). */
   extraTools?: McpExtraTool[];
 }
@@ -265,6 +277,34 @@ const DRAFT_TOOL: McpToolDefinition = {
   },
 };
 
+const REPLY_TOOL: McpToolDefinition = {
+  name: 'pinakes_reply',
+  description:
+    "One character answers one inbound message (a mention or a DM), in their voice as of a story date. Returns JSON: status 'reply' with the text to post, 'silence' when the character shouldn't answer (a private register that day), or 'error'. Only the chosen move's spoken line is returned; it is checked against held-secret rules and the length limit. The message is treated as untrusted, quoted text. Calls the Anthropic API on the caller's key.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      character: { type: 'string', description: 'Registry name or id of the character answering' },
+      story: { type: 'string', description: 'Story directory or book key' },
+      asOf: { type: 'string', description: 'Story date, YYYY-MM-DD: what the character can know' },
+      chapter: { type: ['number', 'string'], description: 'Chapter horizon: this chapter and later ones are left out' },
+      inbound: {
+        type: 'object',
+        properties: {
+          text: { type: 'string' },
+          author: { type: 'string', description: 'Sender handle' },
+          uri: { type: 'string', description: 'Message AT URI; seeds the draw, so a retry draws the same move' },
+        },
+        required: ['text'],
+      },
+      presence: { type: 'string', enum: ['in-room', 'remote'], default: 'remote' },
+      model: { type: 'string' },
+      effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    },
+    required: ['character', 'story', 'asOf', 'chapter', 'inbound'],
+  },
+};
+
 function okText(text: string): McpToolCallResult {
   return { content: [{ type: 'text', text }] };
 }
@@ -279,6 +319,7 @@ export class PinakesMcpServer {
   private readonly getUniverse: () => Promise<Universe> | Universe;
   private readonly getScorer?: (tier: 'flash' | 'deep') => DecisionScorer | undefined;
   private readonly getDrafterClient?: () => WriterClient;
+  private readonly getReplyWriterClient?: () => WriterClient;
   private readonly extraTools: Map<string, McpExtraTool>;
 
   constructor(options: PinakesMcpServerOptions) {
@@ -287,14 +328,16 @@ export class PinakesMcpServer {
     this.getUniverse = options.getUniverse;
     this.getScorer = options.getScorer;
     this.getDrafterClient = options.getDrafterClient;
+    this.getReplyWriterClient = options.getReplyWriterClient;
     this.extraTools = new Map((options.extraTools ?? []).map((t) => [t.definition.name, t]));
   }
 
   public listTools(): McpToolDefinition[] {
+    const reply = this.getReplyWriterClient ? [REPLY_TOOL] : [];
     const base =
       this.mode === 'author'
-        ? [...SCENE_TOOLS, ...AUTHOR_TOOLS, ...(this.getDrafterClient ? [DRAFT_TOOL] : [])]
-        : [...SCENE_TOOLS];
+        ? [...SCENE_TOOLS, ...reply, ...AUTHOR_TOOLS, ...(this.getDrafterClient ? [DRAFT_TOOL] : [])]
+        : [...SCENE_TOOLS, ...reply];
     const extras = [...this.extraTools.values()].map((t) => t.definition);
     return [...base, ...extras];
   }
@@ -378,6 +421,38 @@ export class PinakesMcpServer {
             ? JSON.stringify(res.bundle, null, 2)
             : renderNarratorBundleMarkdown(res.bundle)
         );
+      }
+
+      if (name === 'pinakes_reply') {
+        const inbound = args.inbound;
+        if (!inbound || typeof inbound !== 'object' || typeof inbound.text !== 'string') {
+          return errText('pinakes_reply: `inbound` must be an object with a `text` string.');
+        }
+        let client: WriterClient;
+        try {
+          client = this.getReplyWriterClient!();
+        } catch (e: any) {
+          return errText(`pinakes_reply: ${e?.message ?? String(e)}`);
+        }
+        const res = await replyAsCharacter(universe, {
+          character: String(args.character ?? ''),
+          story: String(args.story ?? ''),
+          asOf: String(args.asOf ?? ''),
+          chapter: args.chapter,
+          inbound: {
+            text: inbound.text,
+            ...(typeof inbound.author === 'string' ? { author: inbound.author } : {}),
+            ...(typeof inbound.uri === 'string' ? { uri: inbound.uri } : {}),
+          },
+          presence: args.presence === 'in-room' ? 'in-room' : 'remote',
+          client,
+          scorer: this.getScorer?.('deep'),
+          model: args.model ? String(args.model) : undefined,
+          effort: args.effort,
+        });
+        // Silence is an answer, not a failure: only an error sets isError.
+        const out = { content: [{ type: 'text' as const, text: JSON.stringify(res, null, 2) }] };
+        return res.status === 'error' ? { ...out, isError: true } : out;
       }
 
       if (name === 'pinakes_draft') {

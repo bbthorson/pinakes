@@ -122,6 +122,15 @@ export {
   type RunSceneResult,
 } from './probabilistic/scene-spec.js';
 export { runScene } from './probabilistic/scene.js';
+export {
+  REPLY_MAX_GRAPHEMES,
+  replyAsCharacter,
+  replySceneId,
+  replySetup,
+  type ReplyInbound,
+  type ReplyOptions,
+  type ReplyResult,
+} from './probabilistic/reply.js';
 export { mapLimit } from './probabilistic/scene-stages/run.js';
 export {
   MODEL_PRICES,
@@ -129,6 +138,7 @@ export {
   ESTIMATED_OUTPUT_TOKENS,
   MOVES_OUTPUT_SCHEMA,
   createWriterClient,
+  writerClientForKey,
   estimateMoves,
   priceFor,
   renderEstimateMarkdown,

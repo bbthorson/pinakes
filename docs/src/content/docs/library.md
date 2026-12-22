@@ -56,6 +56,7 @@ Each command has its function, taking the same universe (or root path) first:
 | `sceneRun(universe, briefs, options)` | [`scene-run`](/pinakes/commands/scene-run/) | Both of the above in one call |
 | `runScene({ universe, scenePath, ... })` | [`scene`](/pinakes/commands/scene/) | Runs a scene file's stages, writing their files next to it (async) |
 | `draftScene(universe, { handoff, ... })` | [`draft`](/pinakes/commands/draft/) | The drafted prose from a handoff, or its estimate; writes nothing (async) |
+| `replyAsCharacter(universe, { character, story, asOf, chapter, inbound, client })` | [`reply`](/pinakes/commands/reply/) | One character's reply to a message, or silence; writes nothing (async) |
 | `reviewSlices(universe, options)` / `reviewPrepass(universe, options)` | [`review`](/pinakes/commands/review/) | The six lenses' slices, or the pre-pass report (async) |
 | `renumber(universe, options)` | [`renumber`](/pinakes/commands/renumber/) | The renames and the stale references; writes unless `dryRun` |
 

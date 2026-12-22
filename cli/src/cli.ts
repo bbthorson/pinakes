@@ -38,6 +38,7 @@ import {
   reviewPrepass,
   renderMergedFindingsMarkdown,
   createDecisionScorer,
+  replyAsCharacter,
   loadCalibrationJsonl,
   runCalibration,
   renderCalibrationMarkdown,
@@ -453,6 +454,65 @@ addBriefOptions(movesCommand)
   });
 
 program
+  .command('reply <character>')
+  .description('One character answers one message in their voice as of a date: the reply, or silence')
+  .requiredOption('-s, --story <name>', 'Story directory or book key')
+  .requiredOption('--as-of <date>', 'Story date, YYYY-MM-DD: what the character can know')
+  .requiredOption('-c, --chapter <n>', 'Chapter horizon: this chapter and later ones are left out')
+  .option('-m, --message <text>', 'The message to answer')
+  .option('--message-file <path>', 'Read the message from a file instead')
+  .option('--from <handle>', 'Who sent it')
+  .option('--uri <uri>', 'The message URI; seeds the draw, so the same message draws the same move')
+  .option('--presence <presence>', 'remote | in-room', 'remote')
+  .option('--model <id>', 'Writer model for this run (overrides pinakes.yaml)')
+  .option('--scorer <provider>', 'Scorer override: clef | clef-flash | llm | mock')
+  .option('--json', 'Print the whole result as JSON')
+  .option('-r, --root <path>', 'Project root directory', process.cwd())
+  .action(async (character, options) => {
+    const root = path.resolve(options.root);
+    try {
+      if (Boolean(options.message) === Boolean(options.messageFile)) {
+        console.error('Error: give the message with --message or --message-file (one of them).');
+        process.exit(1);
+      }
+      if (options.presence !== 'remote' && options.presence !== 'in-room') {
+        console.error(`Error: --presence must be remote or in-room; got '${options.presence}'.`);
+        process.exit(1);
+      }
+      const universe = openUniverse(root);
+      const text = options.message ?? fs.readFileSync(path.resolve(options.messageFile), 'utf-8');
+      const res = await replyAsCharacter(universe, {
+        character,
+        story: options.story,
+        asOf: options.asOf,
+        chapter: options.chapter,
+        inbound: { text, ...(options.from ? { author: options.from } : {}), ...(options.uri ? { uri: options.uri } : {}) },
+        presence: options.presence,
+        client: createWriterClient(universe.config.probabilistic.writer.apiKeyEnv),
+        ...(options.scorer ? { scorer: createDecisionScorer(universe.config, { provider: options.scorer }) } : {}),
+        ...(options.model ? { model: options.model } : {}),
+      });
+      if ('usage' in res && res.usage) {
+        const cost = res.usage.cost !== undefined ? `, $${res.usage.cost.toFixed(4)}` : '';
+        console.error(`Writer: ${res.model}, ${res.usage.inputTokens} in / ${res.usage.outputTokens} out${cost}`);
+      }
+      if (options.json) process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+      if (res.status === 'reply') {
+        if (!options.json) process.stdout.write(res.text + '\n');
+      } else if (res.status === 'silence') {
+        // Silence is a verdict, not a failure: exit 0, say why on stderr.
+        console.error(`Silence: ${res.reason}`);
+      } else {
+        for (const e of res.errors) console.error(`Error: ${e}`);
+        process.exit(1);
+      }
+    } catch (e: any) {
+      console.error(`Error: ${e.message}`);
+      process.exit(1);
+    }
+  });
+
+program
   .command('scene <file>')
   .description('Run a scene file\'s stages (brief, moves, sample, compose, draft), writing each stage\'s files next to it')
   .option('--stage <stage>', `One stage, or all: ${['all', ...SCENE_STAGES].join(' | ')}`, 'all')
@@ -749,6 +809,8 @@ program
       getUniverse: () => openUniverse(root),
       // Only author mode offers pinakes_draft. Resolved per call, so a key set
       // later, or a changed probabilistic.drafter.apiKeyEnv, is picked up.
+      // Local stdio: the reply writer uses this machine's move-writer key.
+      getReplyWriterClient: () => createWriterClient(openUniverse(root).config.probabilistic.writer.apiKeyEnv),
       getDrafterClient: () => {
         const { apiKeyEnv } = resolveDrafterSettings(openUniverse(root).config);
         return createDrafterClient(apiKeyEnv);

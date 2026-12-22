@@ -2,10 +2,10 @@
 
 A Cloudflare Worker that exposes Pinakes over **Streamable HTTP MCP** with:
 - **Two firewalled endpoints:**
-  - `POST /mcp/scene` — Scene-Mode tools only (`pinakes_context` locked to `fullState: false`, `pinakes_brief`, `pinakes_sample`, `pinakes_compose`).
+  - `POST /mcp/scene` — Scene-Mode tools only (`pinakes_context` locked to `fullState: false`, `pinakes_brief`, `pinakes_sample`, `pinakes_compose`, and `pinakes_reply`, which writes with the caller's own key from `X-Anthropic-Key`).
   - `POST /mcp/author` — Full Author-Mode suite (`pinakes_lint`, `pinakes_prose_check`, `pinakes_first_appearances`, `pinakes_review_slice`, `pinakes_review_prepass`, `pinakes_sync`).
 - **GitHub as source of truth + R2 read cache** (`pinakes_sync` or `POST /webhook/github`).
-- **Native Workers AI Clef binding** (`@cf/cloudflare/clef` & `@cf/cloudflare/clef-flash`) with a daily KV quota cap (`MAX_DAILY_CLEF_CALLS`).
+- **Native Workers AI Clef binding** (`@cf/cloudflare/clef` & `@cf/cloudflare/clef-flash`) with a daily KV quota cap (`MAX_DAILY_CLEF_CALLS`) and a per-caller cap under it (`MAX_DAILY_CLEF_CALLS_PER_DID`).
 - **DID auth, fail-closed:** every call carries an AT Protocol service-auth JWT, signed by the caller's own atproto key, from a DID allowed on that endpoint: `PINAKES_AUTHOR_DIDS` for both, `PINAKES_SCENE_DIDS` for Scene only. See [Auth](#auth).
 
 ## Auth

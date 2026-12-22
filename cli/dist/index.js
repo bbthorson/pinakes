@@ -48,8 +48,9 @@ export { openUniverse, openMemoryUniverse };
 export { briefBundles, sampleBrief, sampleBriefs, sceneRun, composeNarrator, } from './probabilistic/pipeline.js';
 export { LockedMoveSchema, SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, KNOWS_HEADING, AFTER_HEADING, loadSceneSpec, parseSceneSpec, characterSlug, } from './probabilistic/scene-spec.js';
 export { runScene } from './probabilistic/scene.js';
+export { REPLY_MAX_GRAPHEMES, replyAsCharacter, replySceneId, replySetup, } from './probabilistic/reply.js';
 export { mapLimit } from './probabilistic/scene-stages/run.js';
-export { MODEL_PRICES, PRICES_CHECKED, ESTIMATED_OUTPUT_TOKENS, MOVES_OUTPUT_SCHEMA, createWriterClient, estimateMoves, priceFor, renderEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, } from './probabilistic/writer.js';
+export { MODEL_PRICES, PRICES_CHECKED, ESTIMATED_OUTPUT_TOKENS, MOVES_OUTPUT_SCHEMA, createWriterClient, writerClientForKey, estimateMoves, priceFor, renderEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, } from './probabilistic/writer.js';
 export { ESTIMATED_DRAFT_OUTPUT_TOKENS, SCRIPT_OUTPUT_SCHEMA, checkDraftSecrets, draftSceneProse, draftSceneScript, estimateDraft, estimateDraftScript, renderDraftEstimateMarkdown, renderDraftPrompt, renderScriptDraftPrompt, renderScriptTranscript, resolveDrafterSettings, createDrafterClient, prepareDraftInput, draftScene, } from './probabilistic/drafter.js';
 /** Runs every continuity check `pinakes lint` runs. Never writes or deletes anything. */
 export function lint(input) {
