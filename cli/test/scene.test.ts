@@ -1331,3 +1331,443 @@ test('pinakes draft without a key names the drafter setting, not the writer', as
     cleanup(root);
   }
 });
+
+describe('Pinakes 2.6: MemoryFS and inline runScene', () => {
+  const memFiles = (extraConfig = ''): Record<string, string> => ({
+    'pinakes.yaml': `spec: 0.1
+project:
+  name: Memory Universe
+  nsid: test.memory
+paths:
+  registry: codex/entities.yaml
+  stories: stories
+  output: records
+${extraConfig}`,
+    'codex/entities.yaml': `characters:
+  - id: char.emma
+    type: character
+    displayName: Emma
+  - id: char.leo
+    type: character
+    displayName: Leo
+places:
+  - id: place.bar
+    type: place
+    displayName: The Bar
+`,
+    'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+  });
+
+  test('MemoryFS writeFile registers ancestor directories and entries() returns relative paths', () => {
+    const mfs = new pinakes.MemoryFS({}, '/scene');
+    mfs.writeFile('/scene/rolls/emma.json', '{"ok":true}\n');
+    mfs.writeFile('briefs/leo.md', '# Leo\n');
+    assert.equal(mfs.isDirectory('/scene/rolls'), true);
+    assert.equal(mfs.isFile('/scene/rolls/emma.json'), true);
+    assert.deepEqual(mfs.readdir('/scene'), ['briefs', 'rolls']);
+    assert.deepEqual(mfs.entries(), {
+      'rolls/emma.json': '{"ok":true}\n',
+      'briefs/leo.md': '# Leo\n',
+    });
+  });
+
+  test('runScene runs all stages fully in memory with inline scene and zero disk writes', async () => {
+    const u = pinakes.openMemoryUniverse(memFiles());
+    const sceneFs = new pinakes.MemoryFS({}, '/scene');
+    const writer = fakeClient();
+    const drafter = fakeClient(() => ({
+      model: 'claude-opus-5-5',
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: 'Emma paused by the hearth.' }],
+      usage: { input_tokens: 1500, output_tokens: 300 },
+    }));
+
+    const res = await pinakes.runScene({
+      universe: u,
+      scene: {
+        id: 'mem-scene',
+        story: '01_book',
+        chapter: 2,
+        asOf: '2026-10-01',
+        pov: 'Emma',
+        setup: 'Emma enters the bar.',
+        characters: [{ name: 'Emma', presence: 'in-room' }],
+      },
+      sceneFs,
+      writerClient: writer.client,
+      drafterClient: drafter.client,
+      scorer: new pinakes.MockDecisionScorer(),
+    });
+
+    assert.equal(res.ok, true, res.errors.join('; '));
+    assert.equal(res.draft?.trim(), 'Emma paused by the hearth.');
+    assert.ok(res.handoff);
+    const saved = sceneFs.entries();
+    assert.ok('briefs/emma.md' in saved);
+    assert.ok('moves/emma.json' in saved);
+    assert.ok('rolls/emma.json' in saved);
+    assert.ok('handoff.md' in saved);
+    assert.ok('handoff.json' in saved);
+    assert.ok('draft.md' in saved);
+    assert.ok('manifest.json' in saved);
+  });
+
+  test('runScene rejects missing both or providing both scenePath and scene', async () => {
+    const u = pinakes.openMemoryUniverse(memFiles());
+    const missing = await pinakes.runScene({ universe: u });
+    assert.equal(missing.ok, false);
+    assert.match(missing.errors[0], /scenePath.*scene/);
+
+    const both = await pinakes.runScene({
+      universe: u,
+      scenePath: '/scene/scene.yaml',
+      scene: {
+        id: 'both',
+        story: '01_book',
+        chapter: 2,
+        asOf: '2026-10-01',
+        pov: 'Emma',
+        setup: 'Emma enters.',
+        characters: [{ name: 'Emma', presence: 'in-room' }],
+      },
+    });
+    assert.equal(both.ok, false);
+    assert.match(both.errors[0], /not both/);
+  });
+
+  test('lockedMove skips writer/scorer, feeds observable surface to after:, and fails closed on heldSecrets', async () => {
+    const u = pinakes.openMemoryUniverse(memFiles());
+    const sceneFs = new pinakes.MemoryFS({}, '/scene');
+    const writer = fakeClient();
+    const res = await pinakes.runScene({
+      universe: u,
+      scene: {
+        id: 'locked-after',
+        story: '01_book',
+        chapter: 2,
+        asOf: '2026-10-01',
+        pov: 'Leo',
+        setup: 'They meet at the bar.',
+        characters: [
+          {
+            name: 'Emma',
+            presence: 'in-room',
+            lockedMove: {
+              tactic: 'SECRET_TACTIC_SHOULD_NOT_LEAK',
+              notice: 'SECRET_NOTICE_SHOULD_NOT_LEAK',
+              say: 'I left the key under the mat.',
+              holdBack: 'SECRET_HOLDBACK_SHOULD_NOT_LEAK',
+              physicalTell: 'Slides her ring off.',
+            },
+          },
+          {
+            name: 'Leo',
+            presence: 'in-room',
+            after: ['Emma'],
+          },
+        ],
+      },
+      sceneFs,
+      stages: ['brief', 'moves', 'sample', 'compose'],
+      writerClient: writer.client,
+      scorer: new pinakes.MockDecisionScorer(),
+    });
+
+    assert.equal(res.ok, true, res.errors.join('; '));
+    assert.equal(writer.creates.length, 1, 'writer should run only for Leo, not locked Emma');
+    const leoBrief = sceneFs.readFile('/scene/briefs/leo.md');
+    assert.match(leoBrief, new RegExp(pinakes.AFTER_HEADING.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.match(leoBrief, /I left the key under the mat\./);
+    assert.match(leoBrief, /Slides her ring off\./);
+    assert.doesNotMatch(leoBrief, /SECRET_TACTIC_SHOULD_NOT_LEAK/);
+    assert.doesNotMatch(leoBrief, /SECRET_NOTICE_SHOULD_NOT_LEAK/);
+    assert.doesNotMatch(leoBrief, /SECRET_HOLDBACK_SHOULD_NOT_LEAK/);
+
+    const emmaRoll = JSON.parse(sceneFs.readFile('/scene/rolls/emma.json'));
+    assert.equal(emmaRoll.scorer, 'locked');
+    assert.equal(emmaRoll.chosenMoveId, 'A');
+    assert.equal(emmaRoll.seedInput, 'locked');
+    const emmaEntry = res.manifest?.characters.find((c) => c.character === 'Emma');
+    assert.equal(emmaEntry?.movesSource, 'locked');
+
+    // Held-secret violation must fail closed in both moves and standalone sample.
+    const guarded = pinakes.openMemoryUniverse(
+      memFiles(`probabilistic:
+  heldSecrets:
+    - id: murder-weapon
+      description: Do not mention the hemlock vial
+      terms: ["hemlock"]
+      holdUntil:
+        chapter: 5
+`)
+    );
+    const badScene: pinakes.SceneSpec = {
+      id: 'locked-leak',
+      story: '01_book',
+      chapter: 2,
+      asOf: '2026-10-01',
+      pov: 'Emma',
+      setup: 'Emma enters.',
+      characters: [
+        {
+          name: 'Emma',
+          presence: 'in-room',
+          lockedMove: {
+            tactic: 'Deflect.',
+            notice: '',
+            say: 'Check the hemlock in the cellar.',
+            holdBack: '',
+            physicalTell: 'Blinks.',
+          },
+        },
+      ],
+    };
+    const badMoves = await pinakes.runScene({ universe: guarded, scene: badScene, stages: ['moves'] });
+    assert.equal(badMoves.ok, false);
+    assert.match(badMoves.errors.join('\n'), /lockedMove matched active held-secret rule/);
+
+    const badSample = await pinakes.runScene({
+      universe: guarded,
+      scene: badScene,
+      stages: ['sample'],
+      scorer: new pinakes.MockDecisionScorer(),
+    });
+    assert.equal(badSample.ok, false);
+    assert.match(badSample.errors.join('\n'), /lockedMove matched active held-secret rule/);
+  });
+
+  test('all-locked scene estimates zero tokens without writer key and composes cleanly', async () => {
+    const u = pinakes.openMemoryUniverse(memFiles());
+    const scene: pinakes.SceneSpec = {
+      id: 'all-locked',
+      story: '01_book',
+      chapter: 2,
+      asOf: '2026-10-01',
+      pov: 'Emma',
+      setup: 'Everyone already acted.',
+      characters: [
+        {
+          name: 'Emma',
+          presence: 'in-room',
+          lockedMove: { tactic: 'Lead.', notice: 'Quiet.', say: 'Let us go.', holdBack: '', physicalTell: 'Stands.' },
+        },
+        {
+          name: 'Leo',
+          presence: 'in-room',
+          lockedMove: { tactic: 'Follow.', notice: '', say: 'Right behind you.', holdBack: '', physicalTell: 'Nods.' },
+        },
+      ],
+    };
+
+    const est = await pinakes.runScene({ universe: u, scene, estimate: true });
+    assert.equal(est.ok, true, est.errors.join('; '));
+    assert.equal(est.estimate?.inputTokens, 0);
+    assert.equal(est.estimate?.outputTokens, 0);
+    assert.equal(est.estimate?.cost, 0);
+
+    const sceneFs = new pinakes.MemoryFS({}, '/scene');
+    const res = await pinakes.runScene({
+      universe: u,
+      scene,
+      sceneFs,
+      stages: ['brief', 'moves', 'sample', 'compose'],
+    });
+    assert.equal(res.ok, true, res.errors.join('; '));
+    assert.equal(res.handoff?.book, 'book1');
+    assert.equal(res.handoff?.pov.character, 'Emma');
+    assert.equal(res.handoff?.others[0]?.character, 'Leo');
+  });
+});
+
+describe('Pinakes 2.6: speaker-tagged script drafting', () => {
+  const memFiles = (extraConfig = ''): Record<string, string> => ({
+    'pinakes.yaml': `spec: 0.1
+project:
+  name: Script Universe
+  nsid: test.script
+paths:
+  registry: codex/entities.yaml
+  stories: stories
+  output: records
+${extraConfig}`,
+    'codex/entities.yaml': `characters:
+  - id: char.emma
+    type: character
+    displayName: Emma
+  - id: char.leo
+    type: character
+    displayName: Leo
+`,
+    'stories/01_book/chapters/01_one.md': chapter({ num: 1, date: '2026-09-30' }),
+  });
+
+  const sampleScript = {
+    title: 'The Quiet Key',
+    lines: [
+      { speaker: 'narrator', text: 'Rain drums against the inn door.' },
+      { speaker: 'emma', text: 'I left the key under the mat.', direction: 'quietly' },
+      { speaker: 'narrator', text: '---', spoken: false },
+      { speaker: 'leo', text: 'Then we are already late.' },
+    ],
+  };
+
+  test('runScene with format: script writes script.json + draft.md and catches stale handoffs', async () => {
+    const u = pinakes.openMemoryUniverse(memFiles());
+    const sceneFs = new pinakes.MemoryFS({}, '/scene');
+    const drafter = fakeClient(() => okReply(sampleScript));
+    const scene: pinakes.SceneSpec = {
+      id: 'script-scene',
+      story: '01_book',
+      chapter: 2,
+      asOf: '2026-10-01',
+      pov: 'Emma',
+      setup: 'Rain outside.',
+      characters: [
+        {
+          name: 'Emma',
+          presence: 'in-room',
+          lockedMove: { tactic: 'Tell.', notice: 'Rain.', say: 'I left the key under the mat.', holdBack: '', physicalTell: '' },
+        },
+        {
+          name: 'Leo',
+          presence: 'in-room',
+          lockedMove: { tactic: 'Urgent.', notice: '', say: 'Then we are already late.', holdBack: '', physicalTell: '' },
+        },
+      ],
+      drafter: {
+        format: 'script',
+        speakers: [
+          { id: 'emma', name: 'Emma' },
+          { id: 'leo', name: 'Leo' },
+        ],
+      },
+    };
+
+    const res = await pinakes.runScene({ universe: u, scene, sceneFs, drafterClient: drafter.client });
+    assert.equal(res.ok, true, res.errors.join('; '));
+    assert.equal(res.manifest?.draft?.format, 'script');
+    assert.equal(res.script?.length, 4);
+    assert.match(res.draft ?? '', /\*\*Narrator:\*\* Rain drums against the inn door\./);
+    assert.match(res.draft ?? '', /\*\*Emma:\*\* \[quietly\] I left the key under the mat\./);
+    assert.match(res.draft ?? '', /---/);
+    assert.ok(sceneFs.exists('/scene/script.json'));
+    assert.ok(sceneFs.exists('/scene/draft.md'));
+
+    // Re-running draft with unchanged handoff keeps script.json without calling drafter again.
+    const rerun = await pinakes.runScene({
+      universe: u,
+      scene,
+      sceneFs,
+      stages: ['draft'],
+      drafterClient: drafter.client,
+    });
+    assert.equal(rerun.ok, true, rerun.errors.join('; '));
+    assert.equal(drafter.creates.length, 1);
+
+    // Changing handoff.md invalidates existing script.json (fail closed).
+    sceneFs.writeFile('/scene/handoff.md', sceneFs.readFile('/scene/handoff.md') + '\nchanged\n');
+    const stale = await pinakes.runScene({
+      universe: u,
+      scene,
+      sceneFs,
+      stages: ['draft'],
+      drafterClient: drafter.client,
+    });
+    assert.equal(stale.ok, false);
+    assert.match(stale.errors.join('\n'), /script\.json was written from an older handoff/);
+  });
+
+  test('draftSceneScript fails closed on strictSpeakers, heldSecrets, refusal, max_tokens, and invalid JSON', async () => {
+    const composed = pinakes.composeNarratorBundle({
+      book: 'book1',
+      chapter: 2,
+      asOf: '2026-10-01',
+      povCharacter: 'Emma',
+      sceneSetup: 'At the bar.',
+      winningMoves: [{ character: 'Emma', move: { ...MOVES[0], id: 'A' as const } }],
+    });
+    assert.ok(composed.bundle);
+    const input: pinakes.DraftInput = { handoff: composed.bundle };
+    const rules: pinakes.SecretConstraintRule[] = [
+      { id: 'sec1', description: 'Held secret', terms: ['hemlock'], patterns: [], checkFields: ['say'] },
+    ];
+    const speakers = [{ id: 'emma', name: 'Emma' }];
+    const drafterSettings: pinakes.DrafterSettings = { ...SETTINGS, priorChapters: 0 };
+
+    const badSpeaker = await pinakes.draftSceneScript(
+      fakeClient(() => okReply({ lines: [{ speaker: 'stranger', text: 'Boo.' }] })).client,
+      input,
+      drafterSettings,
+      [],
+      { speakers, strictSpeakers: true }
+    );
+    assert.equal(badSpeaker.ok, false);
+    assert.match(badSpeaker.error ?? '', /unknown speaker.*stranger/);
+
+    const leakInLine = await pinakes.draftSceneScript(
+      fakeClient(() => okReply({ lines: [{ speaker: 'emma', text: 'Hide the hemlock.' }] })).client,
+      input,
+      drafterSettings,
+      rules,
+      { speakers }
+    );
+    assert.equal(leakInLine.ok, false);
+    assert.match(leakInLine.error ?? '', /held-secret/);
+    assert.equal(leakInLine.secretHits?.length, 1);
+
+    const leakInTitle = await pinakes.draftSceneScript(
+      fakeClient(() => okReply({ title: 'The Hemlock Cup', lines: [{ speaker: 'emma', text: 'Hello.' }] })).client,
+      input,
+      drafterSettings,
+      rules,
+      { speakers }
+    );
+    assert.equal(leakInTitle.ok, false);
+    assert.match(leakInTitle.error ?? '', /held-secret/);
+
+    const refused = await pinakes.draftSceneScript(
+      fakeClient(() => ({ model: 'claude-opus-5-5', stop_reason: 'refusal', stop_details: { category: 'safety' }, content: [], usage: { input_tokens: 1, output_tokens: 0 } })).client,
+      input,
+      drafterSettings,
+      []
+    );
+    assert.equal(refused.ok, false);
+    assert.match(refused.error ?? '', /refused/);
+
+    const truncated = await pinakes.draftSceneScript(
+      fakeClient(() => ({ model: 'claude-opus-5-5', stop_reason: 'max_tokens', content: [], usage: { input_tokens: 1, output_tokens: 16000 } })).client,
+      input,
+      drafterSettings,
+      []
+    );
+    assert.equal(truncated.ok, false);
+    assert.match(truncated.error ?? '', /max_tokens/);
+
+    const badJson = await pinakes.draftSceneScript(
+      fakeClient(() => ({ model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: '{not json' }], usage: { input_tokens: 1, output_tokens: 1 } })).client,
+      input,
+      drafterSettings,
+      []
+    );
+    assert.equal(badJson.ok, false);
+    assert.match(badJson.error ?? '', /not JSON/);
+
+    const est = await pinakes.estimateDraftScript(fakeClient().client, input, drafterSettings, { speakers });
+    assert.equal(est.inputTokens, 1000);
+  });
+
+  test('CLI rejects invalid --format value on draft and scene commands', () => {
+    withUniverse({}, (root) => {
+      const scenePath = path.join(root, 'scene.yaml');
+      fs.writeFileSync(scenePath, 'id: fmt\nstory: 01_book\nchapter: 1\nasOf: "2026-10-01"\npov: Emma\nsetup: Hi.\ncharacters:\n  - name: Emma\n');
+      const d = run(root, 'draft', scenePath, '--format', 'bogus');
+      assert.equal(d.status, 1, d.output);
+      assert.match(d.output, /--format must be prose or script/);
+
+      const s = run(root, 'scene', scenePath, '--format', 'bogus');
+      assert.equal(s.status, 1, s.output);
+      assert.match(s.output, /--format must be prose or script/);
+    });
+  });
+});
+

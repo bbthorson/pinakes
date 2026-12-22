@@ -3,20 +3,19 @@
  * remote characters reduced to what they send. The only stage that reads the
  * scene's narrator-only `intent`.
  */
-import path from 'path';
 import type { NarratorHandoffBundle, SampleRollLog } from '../schemas.js';
 import { renderNarratorBundleMarkdown, type WinningCharacterMove } from '../compose.js';
 import { composeNarrator } from '../pipeline.js';
 import { characterSlug } from '../scene-spec.js';
-import { ran, readJson, writeFile, type SceneRun } from './run.js';
+import { ran, readJson, resolveBookKey, writeFile, type SceneRun } from './run.js';
 
 /** Writes `handoff.md` and `handoff.json`. Undefined when it couldn't compose. */
 export function composeStage(run: SceneRun): NarratorHandoffBundle | undefined {
-  const { spec, dir, errors } = run;
+  const { spec, errors } = run;
   const winningMoves: WinningCharacterMove[] = [];
   for (const c of spec.characters) {
     const rel = `rolls/${characterSlug(c.name)}.json`;
-    const log = readJson<SampleRollLog>(path.join(dir, rel));
+    const log = readJson<SampleRollLog>(run, rel);
     if (!log) {
       errors.push(`${c.name}: ${rel} is missing. Run the sample stage first.`);
       continue;
@@ -34,7 +33,7 @@ export function composeStage(run: SceneRun): NarratorHandoffBundle | undefined {
   if (errors.length) return undefined;
 
   const composed = composeNarrator(run.u, {
-    book: spec.book ?? bookOf(run),
+    book: resolveBookKey(run),
     chapter: spec.chapter,
     asOf: spec.asOf,
     povCharacter: spec.pov,
@@ -54,12 +53,4 @@ export function composeStage(run: SceneRun): NarratorHandoffBundle | undefined {
   writeFile(run, 'handoff.json', JSON.stringify(handoff, null, 2) + '\n');
   ran(run, 'compose');
   return handoff;
-}
-
-/** The book key the briefs used, read back from a moves file. */
-function bookOf(run: SceneRun): string | undefined {
-  const first = readJson<{ book?: string }>(
-    path.join(run.dir, `moves/${characterSlug(run.spec.characters[0].name)}.json`)
-  );
-  return first?.book;
 }

@@ -4,20 +4,29 @@
  * returning a falsy value; `runScene` then calls `finish(run, false)`, which
  * still writes the manifest, so what did run is recorded.
  */
-import fs from 'node:fs';
 import path from 'path';
+import { MemoryFS, writableNodeFS, type WritableUniverseFS } from '../../fs.js';
+import { getBookKeyFromDir, resolveStory } from '../../stories.js';
 import { openInput as open, type Universe } from '../../universe.js';
 import type { NarratorHandoffBundle, SampleRollLog, SecretConstraintRule } from '../schemas.js';
 import { collectConstraintRules, renderWriterBriefPrompt, type CharacterBriefPromptBundle } from '../brief.js';
 import { stripToObservableSurface } from '../compose.js';
 import { resolveWriterSettings, type WriterEffort, type WriterUsage } from '../writer.js';
-import { prepareDraftInput, resolveDrafterSettings, type DrafterSettings, type DraftInput } from '../drafter.js';
+import {
+  prepareDraftInput,
+  resolveDrafterSettings,
+  type DraftFormat,
+  type DrafterSettings,
+  type DraftInput,
+  type ScriptSpeaker,
+} from '../drafter.js';
 import { briefBundles } from '../pipeline.js';
 import {
   SCENE_STAGES,
   afterBlock,
   characterSlug,
   loadSceneSpec,
+  parseSceneSpec,
   setupFor,
   sha,
   type RunSceneOptions,
@@ -33,6 +42,7 @@ export type CastMember = SceneSpec['characters'][number];
 export interface SceneRun {
   u: Universe;
   options: RunSceneOptions;
+  fs: WritableUniverseFS;
   /** The scene file's directory: every stage reads and writes here. */
   dir: string;
   spec: SceneSpec;
@@ -51,18 +61,44 @@ export interface SceneRun {
   /** Each character's observed `after` block, once their dependencies are sampled. */
   afterTexts: Map<string, string>;
   drafterSettings: DrafterSettings;
+  draftFormat: DraftFormat;
+  speakers?: ScriptSpeaker[];
 }
 
-/** Loads the scene file and the previous manifest. A scene file that won't load is a result, not a run. */
+/** Joins a scene directory and relative artifact path using the right separator for `run.fs`. */
+export function sceneJoin(run: Pick<SceneRun, 'fs' | 'dir'>, rel: string): string {
+  return run.fs === writableNodeFS ? path.join(run.dir, rel) : path.posix.join(run.dir, rel.replace(/\\/g, '/'));
+}
+
+/** Loads the scene file (or inline spec) and the previous manifest. A bad spec is a result, not a run. */
 export function startRun(options: RunSceneOptions): { run: SceneRun } | { result: RunSceneResult } {
   const warnings: string[] = [];
   const written: string[] = [];
-  const scenePath = path.resolve(options.scenePath);
-  const dir = path.dirname(scenePath);
 
-  let loaded: ReturnType<typeof loadSceneSpec>;
+  const hasPath = options.scenePath !== undefined;
+  const hasInline = options.scene !== undefined;
+  if (hasPath && hasInline) {
+    return { result: { ok: false, errors: ['Provide either `scenePath` or `scene`, not both.'], warnings, written } };
+  }
+  if (!hasPath && !hasInline) {
+    return { result: { ok: false, errors: ['Provide either `scenePath` or `scene`.'], warnings, written } };
+  }
+
+  let sceneFs: WritableUniverseFS;
+  let dir: string;
+  let loaded: ReturnType<typeof parseSceneSpec>;
   try {
-    loaded = loadSceneSpec(scenePath);
+    if (hasPath) {
+      sceneFs = options.sceneFs ?? writableNodeFS;
+      const isNode = sceneFs === writableNodeFS;
+      const scenePath = isNode ? path.resolve(options.scenePath!) : options.scenePath!.replace(/\\/g, '/');
+      dir = isNode ? path.dirname(scenePath) : path.posix.dirname(scenePath);
+      loaded = loadSceneSpec(scenePath, sceneFs);
+    } else {
+      sceneFs = options.sceneFs ?? new MemoryFS({}, '/scene');
+      dir = sceneFs instanceof MemoryFS ? sceneFs.root : '/scene';
+      loaded = parseSceneSpec(options.scene);
+    }
   } catch (e: any) {
     return { result: { ok: false, errors: [e.message], warnings, written } };
   }
@@ -70,7 +106,8 @@ export function startRun(options: RunSceneOptions): { run: SceneRun } | { result
   const u = open(options.universe);
   const now = options.now ?? (() => new Date());
 
-  const previous = readJson<SceneManifest>(path.join(dir, 'manifest.json'));
+  const prevPath = sceneFs === writableNodeFS ? path.join(dir, 'manifest.json') : path.posix.join(dir, 'manifest.json');
+  const previous = sceneFs.exists(prevPath) ? (JSON.parse(sceneFs.readFile(prevPath)) as SceneManifest) : undefined;
   const entries = new Map<string, SceneManifestEntry>();
   for (const c of spec.characters) {
     const prior = previous?.characters.find((e) => e.character === c.name);
@@ -92,6 +129,7 @@ export function startRun(options: RunSceneOptions): { run: SceneRun } | { result
     run: {
       u,
       options,
+      fs: sceneFs,
       dir,
       spec,
       setup,
@@ -110,6 +148,8 @@ export function startRun(options: RunSceneOptions): { run: SceneRun } | { result
         effort: spec.drafter?.effort as WriterEffort | undefined,
         priorChapters: spec.drafter?.priorChapters,
       }),
+      draftFormat: options.format ?? spec.drafter?.format ?? 'prose',
+      ...(options.speakers ?? spec.drafter?.speakers ? { speakers: options.speakers ?? spec.drafter?.speakers } : {}),
     },
   };
 }
@@ -142,17 +182,37 @@ export function finish(run: SceneRun, ok: boolean, extra: Partial<RunSceneResult
   return { ok, errors: run.errors, warnings: run.warnings, written: run.written, manifest, ...extra };
 }
 
-export function readJson<T>(file: string): T | undefined {
-  if (!fs.existsSync(file)) return undefined;
-  return JSON.parse(fs.readFileSync(file, 'utf-8')) as T;
+export function exists(run: Pick<SceneRun, 'fs' | 'dir'>, rel: string): boolean {
+  return run.fs.exists(sceneJoin(run, rel));
+}
+
+export function readText(run: Pick<SceneRun, 'fs' | 'dir'>, rel: string): string | undefined {
+  const file = sceneJoin(run, rel);
+  if (!run.fs.exists(file)) return undefined;
+  return run.fs.readFile(file);
+}
+
+export function readJson<T>(run: Pick<SceneRun, 'fs' | 'dir'>, rel: string): T | undefined {
+  const raw = readText(run, rel);
+  if (raw === undefined) return undefined;
+  return JSON.parse(raw) as T;
 }
 
 /** Writes a file under the scene directory and records it in `written`. */
 export function writeFile(run: SceneRun, rel: string, content: string): void {
-  const abs = path.join(run.dir, rel);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, content, 'utf-8');
+  run.fs.writeFile(sceneJoin(run, rel), content);
   run.written.push(rel);
+}
+
+/** Resolves the book key from the scene spec, any saved moves file, or the story directory. */
+export function resolveBookKey(run: SceneRun): string | undefined {
+  if (run.spec.book) return run.spec.book;
+  for (const c of run.spec.characters) {
+    const saved = readJson<{ book?: string }>(run, `moves/${characterSlug(c.name)}.json`);
+    if (saved?.book) return saved.book;
+  }
+  const found = resolveStory(run.u.engine, run.spec.story);
+  return 'error' in found ? undefined : getBookKeyFromDir(found.dir);
 }
 
 /**
@@ -164,7 +224,7 @@ export function writeFile(run: SceneRun, rel: string, content: string): void {
  */
 export function resolveAfterText(run: SceneRun, c: CastMember, allowMissing: boolean): string | undefined {
   if (!c.after?.length) return '';
-  const { spec, dir, errors } = run;
+  const { spec, errors } = run;
   const byNorm = new Map(spec.characters.map((m) => [m.name.trim().toLowerCase(), m]));
   const observed: ReturnType<typeof stripToObservableSurface>[] = [];
   let failed = false;
@@ -172,7 +232,7 @@ export function resolveAfterText(run: SceneRun, c: CastMember, allowMissing: boo
     const depChar = byNorm.get(depName.trim().toLowerCase());
     if (!depChar) continue;
     const rel = `rolls/${characterSlug(depChar.name)}.json`;
-    const log = readJson<SampleRollLog>(path.join(dir, rel));
+    const log = readJson<SampleRollLog>(run, rel);
     if (!log) {
       if (!allowMissing) {
         errors.push(`${c.name}: depends on '${depChar.name}' via \`after\`, but ${rel} is missing. Run earlier waves through sample first.`);

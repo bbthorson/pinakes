@@ -4,13 +4,21 @@
  * file itself; the stages that write live in scene-stages/.
  */
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'path';
 import YAML from 'yaml';
 import { z } from 'zod';
+import { nodeFS, writableNodeFS } from '../fs.js';
+export const LockedMoveSchema = z.object({
+    tactic: z.string().min(1),
+    notice: z.string().default(''),
+    say: z.string().min(1),
+    holdBack: z.string().default(''),
+    physicalTell: z.string().default(''),
+});
 /**
  * A scene file: everything one scene's brief, moves, sample and compose
- * stages need, in one place. Its outputs are written next to it.
+ * stages need, in one place. Its outputs are written next to it (or into
+ * `sceneFs` when running in memory).
  */
 export const SceneSpecSchema = z
     .object({
@@ -53,6 +61,13 @@ export const SceneSpecSchema = z
          */
         knows: z.string().optional(),
         /**
+         * Optional pre-decided move (e.g. a player's recorded reply or fixed
+         * author beat). Skips brief/writer/scorer while still running
+         * held-secret checks and exposing only the observable surface to
+         * reactive `after:` characters and the narrator.
+         */
+        lockedMove: LockedMoveSchema.optional(),
+        /**
          * Optional list of other characters in this scene whose winning
          * observable move (`say`, plus `physicalTell` if in-room) this
          * character hears/sees before acting. Runs in topological waves.
@@ -78,6 +93,13 @@ export const SceneSpecSchema = z
         model: z.string().optional(),
         effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
         priorChapters: z.number().int().min(0).optional(),
+        format: z.enum(['prose', 'script']).optional(),
+        speakers: z
+            .array(z.object({
+            id: z.string().min(1),
+            name: z.string().min(1),
+        }))
+            .optional(),
     })
         .optional(),
 })
@@ -147,26 +169,36 @@ export function characterSlug(name) {
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '');
 }
-export function loadSceneSpec(scenePath) {
-    const raw = fs.readFileSync(scenePath, 'utf-8');
-    const parsed = SceneSpecSchema.safeParse(YAML.parse(raw));
+/** Validates an already-parsed scene spec object and computes its spec/intent hashes. */
+export function parseSceneSpec(raw, opts = {}) {
+    const label = opts.label ?? 'inline scene';
+    const parsed = SceneSpecSchema.safeParse(raw);
     if (!parsed.success) {
         const why = parsed.error.issues.map((i) => `${i.path.join('.') || 'scene'}: ${i.message}`).join('; ');
-        throw new Error(`Invalid scene file ${scenePath}: ${why}`);
+        throw new Error(`Invalid scene file ${label}: ${why}`);
     }
     const spec = parsed.data;
-    const setup = spec.setupFile
-        ? fs.readFileSync(path.resolve(path.dirname(scenePath), spec.setupFile), 'utf-8')
-        : (spec.setup ?? '');
-    const intent = spec.intentFile
-        ? fs.readFileSync(path.resolve(path.dirname(scenePath), spec.intentFile), 'utf-8')
-        : (spec.intent ?? '');
+    if (spec.setupFile && !opts.readRelative) {
+        throw new Error(`Invalid scene file ${label}: \`setupFile\` cannot be resolved for an inline scene. Provide \`setup\` instead.`);
+    }
+    if (spec.intentFile && !opts.readRelative) {
+        throw new Error(`Invalid scene file ${label}: \`intentFile\` cannot be resolved for an inline scene. Provide \`intent\` instead.`);
+    }
+    const setup = spec.setupFile ? opts.readRelative(spec.setupFile) : (spec.setup ?? '');
+    const intent = spec.intentFile ? opts.readRelative(spec.intentFile) : (spec.intent ?? '');
     // `specHash` excludes narrator-only `intent` / `intentFile` so refining
     // intent after `sample` does not invalidate earlier stages in the manifest.
     const { intent: _i, intentFile: _if, ...characterFacingSpec } = spec;
     const specHash = sha(JSON.stringify(characterFacingSpec) + '\n---\n' + setup);
     const intentHash = sha(intent);
     return { spec, setup, intent, specHash, intentHash };
+}
+export function loadSceneSpec(scenePath, ufs = nodeFS) {
+    const raw = ufs.readFile(scenePath);
+    const isNode = ufs === nodeFS || ufs === writableNodeFS;
+    const dir = isNode ? path.dirname(scenePath) : path.posix.dirname(scenePath.replace(/\\/g, '/'));
+    const readRelative = (rel) => ufs.readFile(isNode ? path.resolve(dir, rel) : path.posix.resolve(dir, rel.replace(/\\/g, '/')));
+    return parseSceneSpec(YAML.parse(raw), { label: scenePath, readRelative });
 }
 export function knowsBlock(knows) {
     return knows?.trim() ? `${KNOWS_HEADING}\n${knows.trim()}` : '';

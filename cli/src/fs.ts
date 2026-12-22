@@ -14,6 +14,11 @@ export interface UniverseFS {
   isFile(filePath: string): boolean;
 }
 
+/** Filesystem adapter supporting writes, used by `runScene` on disk or in memory. */
+export interface WritableUniverseFS extends UniverseFS {
+  writeFile(filePath: string, content: string): void;
+}
+
 /** Default Node.js filesystem adapter. */
 export const nodeFS: UniverseFS = {
   exists: (p) => fs.existsSync(p),
@@ -23,16 +28,26 @@ export const nodeFS: UniverseFS = {
   isFile: (p) => fs.existsSync(p) && fs.statSync(p).isFile(),
 };
 
+/** Default writable Node.js filesystem adapter. */
+export const writableNodeFS: WritableUniverseFS = {
+  ...nodeFS,
+  writeFile: (filePath, content) => {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, content, 'utf-8');
+  },
+};
+
 function normPosix(p: string): string {
   const s = p.replace(/\\/g, '/').replace(/\/+/g, '/');
   return s.length > 1 && s.endsWith('/') ? s.slice(0, -1) : s;
 }
 
 /**
- * In-memory read-only filesystem hydrated from a `{ relativePath: content }` map
- * (for example, a GitHub repo snapshot cached in Cloudflare R2).
+ * In-memory filesystem hydrated from a `{ relativePath: content }` map
+ * (for example, a GitHub repo snapshot cached in Cloudflare R2, or an
+ * ephemeral `runScene` workspace).
  */
-export class MemoryFS implements UniverseFS {
+export class MemoryFS implements WritableUniverseFS {
   public readonly root: string;
   private readonly files = new Map<string, string>();
   private readonly dirs = new Set<string>();
@@ -44,17 +59,21 @@ export class MemoryFS implements UniverseFS {
     for (const [rel, content] of Object.entries(entries)) {
       const cleanRel = rel.replace(/\\/g, '/').replace(/^\/+/, '');
       const full = normPosix(`${this.root}/${cleanRel}`);
-      this.files.set(full, content);
+      this.storeEntry(full, content);
+    }
+  }
 
-      // Register every ancestor directory up to root.
-      let cur = path.posix.dirname(full);
-      while (cur.startsWith(this.root)) {
-        this.dirs.add(cur);
-        if (cur === this.root) break;
-        const next = path.posix.dirname(cur);
-        if (next === cur) break;
-        cur = next;
-      }
+  private storeEntry(full: string, content: string): void {
+    this.files.set(full, content);
+
+    // Register every ancestor directory up to root.
+    let cur = path.posix.dirname(full);
+    while (cur.startsWith(this.root)) {
+      this.dirs.add(cur);
+      if (cur === this.root) break;
+      const next = path.posix.dirname(cur);
+      if (next === cur) break;
+      cur = next;
     }
   }
 
@@ -62,6 +81,24 @@ export class MemoryFS implements UniverseFS {
     const posix = p.replace(/\\/g, '/');
     if (posix.startsWith('/')) return normPosix(path.posix.normalize(posix));
     return normPosix(path.posix.normalize(`${this.root}/${posix}`));
+  }
+
+  writeFile(filePath: string, content: string): void {
+    this.storeEntry(this.resolveKey(filePath), content);
+  }
+
+  /** Returns all stored files as a `{ relativePath: content }` map under `this.root`. */
+  entries(): Record<string, string> {
+    const prefix = this.root === '/' ? '/' : `${this.root}/`;
+    const out: Record<string, string> = {};
+    for (const [full, content] of this.files.entries()) {
+      if (full.startsWith(prefix)) {
+        out[full.slice(prefix.length)] = content;
+      } else {
+        out[full] = content;
+      }
+    }
+    return out;
   }
 
   exists(filePath: string): boolean {

@@ -9,7 +9,7 @@
  */
 import path from 'path';
 import { loadConfig, type Config } from './config.js';
-import { MemoryFS, nodeFS, type UniverseFS } from './fs.js';
+import { MemoryFS, nodeFS, writableNodeFS, type UniverseFS, type WritableUniverseFS } from './fs.js';
 import { Registry, type RegistryConflict, type RegistryInvalidEntry } from './registry/entities.js';
 import { LinterEngine, type Diagnostic, type ChapterData } from './linter/engine.js';
 import { YamlRulesLoader } from './linter/yaml-loader.js';
@@ -50,7 +50,7 @@ export function init(dest: string, options: InitOptions = {}): InitResult {
   return initUniverse(src, target);
 }
 
-export { MemoryFS, nodeFS, type UniverseFS };
+export { MemoryFS, nodeFS, writableNodeFS, type UniverseFS, type WritableUniverseFS };
 
 export type {
   Config,
@@ -103,13 +103,16 @@ export {
   type SceneRunResult,
 } from './probabilistic/pipeline.js';
 export {
+  LockedMoveSchema,
   SceneSpecSchema,
   SCENE_STAGES,
   REMOTE_SETUP_NOTE,
   KNOWS_HEADING,
   AFTER_HEADING,
   loadSceneSpec,
+  parseSceneSpec,
   characterSlug,
+  type LockedMove,
   type SceneSpec,
   type SceneStage,
   type SceneManifest,
@@ -142,17 +145,25 @@ export {
 } from './probabilistic/writer.js';
 export {
   ESTIMATED_DRAFT_OUTPUT_TOKENS,
+  SCRIPT_OUTPUT_SCHEMA,
   checkDraftSecrets,
   draftSceneProse,
+  draftSceneScript,
   estimateDraft,
+  estimateDraftScript,
   renderDraftEstimateMarkdown,
   renderDraftPrompt,
+  renderScriptDraftPrompt,
+  renderScriptTranscript,
   resolveDrafterSettings,
   createDrafterClient,
   prepareDraftInput,
   draftScene,
+  type DraftFormat,
   type DraftSceneOptions,
   type DraftSceneResult,
+  type DraftScriptOptions,
+  type DraftScriptResult,
   type PrepareDraftOptions,
   type PrepareDraftResult,
   type DraftEstimate,
@@ -160,6 +171,7 @@ export {
   type DraftProseResult,
   type DrafterSettings,
   type PriorChapterProse,
+  type ScriptSpeaker,
 } from './probabilistic/drafter.js';
 
 export interface LintResult {
@@ -339,6 +351,10 @@ import {
   type ReasoningEffort,
   type SampleRollLog,
   type SecretConstraintRule,
+  ScriptLineSchema,
+  SceneScriptSchema,
+  type ScriptLine,
+  type SceneScript,
 } from './probabilistic/schemas.js';
 import {
   THREE_MOVE_BRIEF_CONTRACT,
@@ -346,6 +362,7 @@ import {
   buildSceneBriefBundles,
   collectConstraintRules,
   evaluateDeterministicMask,
+  evaluateMoveMask,
   isConstraintActive,
   renderCharacterBriefPrompt,
   renderWriterBriefPrompt,
@@ -463,10 +480,13 @@ export {
   CharacterMoveSchema,
   CharacterBriefSchema,
   ReasoningEffortSchema,
+  ScriptLineSchema,
+  SceneScriptSchema,
   THREE_MOVE_BRIEF_CONTRACT,
   MOVES_ONLY_BRIEF_CONTRACT,
   collectConstraintRules,
   evaluateDeterministicMask,
+  evaluateMoveMask,
   isConstraintActive,
   renderCharacterBriefPrompt,
   renderWriterBriefPrompt,
@@ -522,6 +542,8 @@ export type {
   CharacterMove,
   CharacterBrief,
   ReasoningEffort,
+  ScriptLine,
+  SceneScript,
   BriefRouteDecision,
   HoldUntil,
   SecretConstraintRule,

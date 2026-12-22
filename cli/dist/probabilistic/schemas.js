@@ -38,3 +38,15 @@ export const CharacterBriefSchema = z
         });
     }
 });
+export const ScriptLineSchema = z.object({
+    speaker: z.string().min(1),
+    text: z.string().min(1),
+    direction: z.string().optional(),
+    spoken: z.boolean().optional(),
+    pauseAfterMs: z.number().int().min(0).max(30000).optional(),
+    paragraph: z.number().int().min(0).optional(),
+});
+export const SceneScriptSchema = z.object({
+    title: z.string().optional(),
+    lines: z.array(ScriptLineSchema).min(1),
+});
