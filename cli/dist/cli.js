@@ -393,6 +393,7 @@ program
     .description('Run a scene file\'s stages (brief, moves, sample, compose, draft), writing each stage\'s files next to it')
     .option('--stage <stage>', `One stage, or all: ${['all', ...SCENE_STAGES].join(' | ')}`, 'all')
     .option('--model <id>', 'Writer/drafter model for this run (overrides the scene file and pinakes.yaml)')
+    .option('--format <format>', 'Draft output format: prose | script')
     .option('--estimate', 'Count tokens and price the moves stage (or draft with --stage draft); generate nothing')
     .option('-r, --root <path>', 'Project root directory', process.cwd())
     .action(async (file, options) => {
@@ -403,12 +404,18 @@ program
             console.error(`Error: --stage must be one of ${['all', ...SCENE_STAGES].join(', ')}.`);
             process.exit(1);
         }
+        const format = options.format !== undefined ? String(options.format) : undefined;
+        if (format !== undefined && format !== 'prose' && format !== 'script') {
+            console.error('Error: --format must be prose or script.');
+            process.exit(1);
+        }
         const res = await runScene({
             universe: openUniverse(root),
             scenePath: path.resolve(file),
             stages: options.estimate ? (stage === 'draft' ? ['draft'] : []) : stage === 'all' ? undefined : [stage],
             estimate: Boolean(options.estimate),
             model: options.model,
+            ...(format ? { format: format } : {}),
         });
         for (const w of res.warnings)
             console.error(`Warning: ${w}`);
@@ -435,19 +442,26 @@ program
 });
 program
     .command('draft <file>')
-    .description('Draft scene prose (draft.md) from a composed handoff using the blind narrator drafter')
+    .description('Draft scene prose (draft.md) or script (script.json + draft.md) from a composed handoff using the blind narrator drafter')
     .option('--model <id>', 'Drafter model for this run (overrides the scene file and pinakes.yaml)')
+    .option('--format <format>', 'Draft output format: prose | script')
     .option('--estimate', 'Count tokens and price the draft stage; generate nothing')
     .option('-r, --root <path>', 'Project root directory', process.cwd())
     .action(async (file, options) => {
     const root = path.resolve(options.root);
     try {
+        const format = options.format !== undefined ? String(options.format) : undefined;
+        if (format !== undefined && format !== 'prose' && format !== 'script') {
+            console.error('Error: --format must be prose or script.');
+            process.exit(1);
+        }
         const res = await runScene({
             universe: openUniverse(root),
             scenePath: path.resolve(file),
             stages: ['draft'],
             estimate: Boolean(options.estimate),
             model: options.model,
+            ...(format ? { format: format } : {}),
         });
         for (const w of res.warnings)
             console.error(`Warning: ${w}`);

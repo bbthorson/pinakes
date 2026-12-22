@@ -78,6 +78,15 @@ export declare function isConstraintActive(rule: SecretConstraintRule, target: {
 }): boolean;
 /**
  * Evaluates active `doNotReveal` / `heldSecrets` rules deterministically
+ * against a single character move (used for both 3-Move briefs and locked moves).
+ */
+export declare function evaluateMoveMask(move: CharacterMove, target: {
+    book: string;
+    chapter: number | string;
+    asOf: string;
+}, rules: SecretConstraintRule[]): MoveMaskResult;
+/**
+ * Evaluates active `doNotReveal` / `heldSecrets` rules deterministically
  * against each move in a 3-Move Character Brief before sampling.
  */
 export declare function evaluateDeterministicMask(brief: CharacterBrief, rules: SecretConstraintRule[]): Record<MoveId, MoveMaskResult>;

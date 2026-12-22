@@ -321,3 +321,72 @@ export interface NarratorHandoffBundle {
     };
     narratorGuidance: string[];
 }
+export declare const ScriptLineSchema: z.ZodObject<{
+    speaker: z.ZodString;
+    text: z.ZodString;
+    direction: z.ZodOptional<z.ZodString>;
+    spoken: z.ZodOptional<z.ZodBoolean>;
+    pauseAfterMs: z.ZodOptional<z.ZodNumber>;
+    paragraph: z.ZodOptional<z.ZodNumber>;
+}, "strip", z.ZodTypeAny, {
+    text: string;
+    speaker: string;
+    direction?: string | undefined;
+    spoken?: boolean | undefined;
+    pauseAfterMs?: number | undefined;
+    paragraph?: number | undefined;
+}, {
+    text: string;
+    speaker: string;
+    direction?: string | undefined;
+    spoken?: boolean | undefined;
+    pauseAfterMs?: number | undefined;
+    paragraph?: number | undefined;
+}>;
+export type ScriptLine = z.infer<typeof ScriptLineSchema>;
+export declare const SceneScriptSchema: z.ZodObject<{
+    title: z.ZodOptional<z.ZodString>;
+    lines: z.ZodArray<z.ZodObject<{
+        speaker: z.ZodString;
+        text: z.ZodString;
+        direction: z.ZodOptional<z.ZodString>;
+        spoken: z.ZodOptional<z.ZodBoolean>;
+        pauseAfterMs: z.ZodOptional<z.ZodNumber>;
+        paragraph: z.ZodOptional<z.ZodNumber>;
+    }, "strip", z.ZodTypeAny, {
+        text: string;
+        speaker: string;
+        direction?: string | undefined;
+        spoken?: boolean | undefined;
+        pauseAfterMs?: number | undefined;
+        paragraph?: number | undefined;
+    }, {
+        text: string;
+        speaker: string;
+        direction?: string | undefined;
+        spoken?: boolean | undefined;
+        pauseAfterMs?: number | undefined;
+        paragraph?: number | undefined;
+    }>, "many">;
+}, "strip", z.ZodTypeAny, {
+    lines: {
+        text: string;
+        speaker: string;
+        direction?: string | undefined;
+        spoken?: boolean | undefined;
+        pauseAfterMs?: number | undefined;
+        paragraph?: number | undefined;
+    }[];
+    title?: string | undefined;
+}, {
+    lines: {
+        text: string;
+        speaker: string;
+        direction?: string | undefined;
+        spoken?: boolean | undefined;
+        pauseAfterMs?: number | undefined;
+        paragraph?: number | undefined;
+    }[];
+    title?: string | undefined;
+}>;
+export type SceneScript = z.infer<typeof SceneScriptSchema>;

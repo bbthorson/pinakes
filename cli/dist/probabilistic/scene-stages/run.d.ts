@@ -1,12 +1,14 @@
+import { type WritableUniverseFS } from '../../fs.js';
 import { type Universe } from '../../universe.js';
 import type { NarratorHandoffBundle, SecretConstraintRule } from '../schemas.js';
 import { type CharacterBriefPromptBundle } from '../brief.js';
-import { type DrafterSettings, type DraftInput } from '../drafter.js';
+import { type DraftFormat, type DrafterSettings, type DraftInput, type ScriptSpeaker } from '../drafter.js';
 import { sha, type RunSceneOptions, type RunSceneResult, type SceneManifest, type SceneManifestEntry, type SceneSpec, type SceneStage } from '../scene-spec.js';
 export type CastMember = SceneSpec['characters'][number];
 export interface SceneRun {
     u: Universe;
     options: RunSceneOptions;
+    fs: WritableUniverseFS;
     /** The scene file's directory: every stage reads and writes here. */
     dir: string;
     spec: SceneSpec;
@@ -25,8 +27,12 @@ export interface SceneRun {
     /** Each character's observed `after` block, once their dependencies are sampled. */
     afterTexts: Map<string, string>;
     drafterSettings: DrafterSettings;
+    draftFormat: DraftFormat;
+    speakers?: ScriptSpeaker[];
 }
-/** Loads the scene file and the previous manifest. A scene file that won't load is a result, not a run. */
+/** Joins a scene directory and relative artifact path using the right separator for `run.fs`. */
+export declare function sceneJoin(run: Pick<SceneRun, 'fs' | 'dir'>, rel: string): string;
+/** Loads the scene file (or inline spec) and the previous manifest. A bad spec is a result, not a run. */
 export declare function startRun(options: RunSceneOptions): {
     run: SceneRun;
 } | {
@@ -35,9 +41,13 @@ export declare function startRun(options: RunSceneOptions): {
 export declare function ran(run: SceneRun, stage: SceneStage): void;
 /** Totals the token use, writes `manifest.json` and builds the result. */
 export declare function finish(run: SceneRun, ok: boolean, extra?: Partial<RunSceneResult>): RunSceneResult;
-export declare function readJson<T>(file: string): T | undefined;
+export declare function exists(run: Pick<SceneRun, 'fs' | 'dir'>, rel: string): boolean;
+export declare function readText(run: Pick<SceneRun, 'fs' | 'dir'>, rel: string): string | undefined;
+export declare function readJson<T>(run: Pick<SceneRun, 'fs' | 'dir'>, rel: string): T | undefined;
 /** Writes a file under the scene directory and records it in `written`. */
 export declare function writeFile(run: SceneRun, rel: string, content: string): void;
+/** Resolves the book key from the scene spec, any saved moves file, or the story directory. */
+export declare function resolveBookKey(run: SceneRun): string | undefined;
 /**
  * Builds the observable-only `after` block for a character from already-sampled
  * dependency rolls. Strictly uses `stripToObservableSurface` so interiority,

@@ -3,14 +3,32 @@
  * so a reactive character (`after:`) is briefed only once the characters it
  * reacts to have been sampled, and sees their winning observable moves.
  */
-import fs from 'node:fs';
-import path from 'path';
 import { CharacterBriefSchema } from '../schemas.js';
+import { evaluateMoveMask } from '../brief.js';
+import { resolveStory } from '../../stories.js';
 import { createDecisionScorer } from '../scorer.js';
 import { createWriterClient, writeCharacterMoves } from '../writer.js';
 import { sampleBriefs } from '../pipeline.js';
 import { characterSlug, computeWaves, scorerSetupFor } from '../scene-spec.js';
-import { buildBundle, mapLimit, ran, readJson, resolveAfterText, sha, writeFile, writerPrompt, writerSettingsFor, } from './run.js';
+import { buildBundle, exists, mapLimit, ran, readJson, resolveAfterText, resolveBookKey, sha, writeFile, writerPrompt, writerSettingsFor, } from './run.js';
+function lockedMoveOf(c) {
+    return { id: 'A', ...c.lockedMove };
+}
+function validateLockedMove(run, c, move) {
+    const book = resolveBookKey(run);
+    if (!book) {
+        const matched = resolveStory(run.u.engine, run.spec.story);
+        const reason = 'error' in matched ? matched.error : `Could not resolve book key for story '${run.spec.story}'.`;
+        run.errors.push(`${c.name}: lockedMove cannot check held-secret rules: ${reason}`);
+        return false;
+    }
+    const mask = evaluateMoveMask(move, { book, chapter: run.spec.chapter, asOf: run.spec.asOf }, run.rules);
+    if (mask.masked) {
+        run.errors.push(`${c.name}: lockedMove matched active held-secret rule(s): ${mask.reasons.join('; ')}`);
+        return false;
+    }
+    return true;
+}
 /** Runs whichever of brief, moves and sample were asked for. False when one failed. */
 export async function runWaves(run) {
     const { stages, spec, u, options, errors } = run;
@@ -32,6 +50,8 @@ export async function runWaves(run) {
     };
     for (const wave of computeWaves(spec.characters)) {
         for (const c of wave) {
+            if (c.lockedMove)
+                continue;
             const afterText = resolveAfterText(run, c, false);
             if (afterText !== undefined)
                 run.afterTexts.set(c.name, afterText);
@@ -40,8 +60,11 @@ export async function runWaves(run) {
             return false;
         // Bundles feed both the brief files and the writer; sampling alone reads moves from disk.
         if (stages.includes('brief') || stages.includes('moves')) {
-            for (const c of wave)
+            for (const c of wave) {
+                if (c.lockedMove)
+                    continue;
                 buildBundle(run, c, run.afterTexts.get(c.name));
+            }
             if (errors.length)
                 return false;
         }
@@ -62,6 +85,8 @@ export async function runWaves(run) {
 }
 function briefWave(run, wave) {
     for (const c of wave) {
+        if (c.lockedMove)
+            continue;
         const prompt = writerPrompt(run, c.name);
         writeFile(run, `briefs/${characterSlug(c.name)}.md`, prompt);
         run.entries.get(c.name).briefHash = sha(prompt);
@@ -71,17 +96,25 @@ function briefWave(run, wave) {
  * Writes each character's moves with the blind writer. A moves file already on
  * disk is kept (hand-written or edited moves are the author's call), unless
  * its brief has changed since it was written or adopted: that fails.
+ * Characters with `lockedMove` skip the writer after passing held-secret checks.
  */
 async function movesWave(run, wave, getWriterClient) {
-    const { dir, entries, errors } = run;
+    const { entries, errors } = run;
     // Decide, in cast order, who needs writing.
     const toWrite = [];
     for (const c of wave) {
         const entry = entries.get(c.name);
+        if (c.lockedMove) {
+            validateLockedMove(run, c, lockedMoveOf(c));
+            entry.movesSource = 'locked';
+            delete entry.briefHash;
+            delete entry.movesFromBriefHash;
+            continue;
+        }
         const rel = `moves/${characterSlug(c.name)}.json`;
         const current = sha(writerPrompt(run, c.name));
         entry.briefHash = current;
-        if (fs.existsSync(path.join(dir, rel))) {
+        if (exists(run, rel)) {
             if (entry.movesFromBriefHash && entry.movesFromBriefHash !== current) {
                 errors.push(`${c.name}: ${rel} was written from an older brief. Delete it to write the moves again, or check it against briefs/${characterSlug(c.name)}.md and delete its movesFromBriefHash in manifest.json.`);
                 continue;
@@ -123,13 +156,19 @@ async function movesWave(run, wave, getWriterClient) {
     }
     return errors.length === 0;
 }
-/** Draws each character's move, seeded with the scene id, into `rolls/`. */
+/** Draws each character's move, seeded with the scene id, into `rolls/`. Locked moves skip scoring and are re-checked against held secrets. */
 async function sampleWave(run, wave, scorer) {
-    const { dir, spec, errors } = run;
-    const briefs = [];
+    const { spec, errors } = run;
+    const locked = [];
+    const unlocked = [];
     for (const c of wave) {
+        if (c.lockedMove) {
+            if (validateLockedMove(run, c, lockedMoveOf(c)))
+                locked.push(c);
+            continue;
+        }
         const rel = `moves/${characterSlug(c.name)}.json`;
-        const raw = readJson(path.join(dir, rel));
+        const raw = readJson(run, rel);
         if (raw === undefined) {
             errors.push(`${c.name}: ${rel} is missing. Run the moves stage first.`);
             continue;
@@ -139,15 +178,40 @@ async function sampleWave(run, wave, scorer) {
             errors.push(`${c.name}: ${rel} is not a valid brief.`);
             continue;
         }
-        briefs.push(parsed.data);
+        unlocked.push({ c, brief: parsed.data });
     }
     if (errors.length)
         return false;
+    for (const c of locked) {
+        const move = lockedMoveOf(c);
+        const log = {
+            seedInput: 'locked',
+            seedHash: sha(`locked:${spec.id}:${c.name}`),
+            u: 0,
+            floor: 0,
+            temperature: 1,
+            ...(spec.beatType ? { beatType: spec.beatType } : {}),
+            scene: spec.id,
+            ...(spec.reroll !== undefined ? { reroll: spec.reroll } : {}),
+            scorer: 'locked',
+            rawProbs: { A: 1, B: 0, C: 0 },
+            maskedMoves: [],
+            maskReasons: {},
+            floorDroppedMoves: [],
+            adjustedProbs: { A: 1, B: 0, C: 0 },
+            chosenMoveId: 'A',
+            chosenMove: move,
+        };
+        writeFile(run, `rolls/${characterSlug(c.name)}.json`, JSON.stringify(log, null, 2) + '\n');
+        const entry = run.entries.get(c.name);
+        entry.chosenMoveId = 'A';
+        entry.movesSource = 'locked';
+    }
     // One character at a time, so each scorer sees only that character's
     // `knows` and observed `after` moves on top of the shared setup.
     const outcomes = [];
-    for (const [i, c] of wave.entries()) {
-        const sampled = await sampleBriefs(run.u, [briefs[i]], {
+    for (const { c, brief } of unlocked) {
+        const sampled = await sampleBriefs(run.u, [brief], {
             scorer,
             sceneSetup: scorerSetupFor(run.setup, c.knows, run.afterTexts.get(c.name)),
             story: spec.story,
@@ -165,7 +229,7 @@ async function sampleWave(run, wave, scorer) {
     if (errors.length)
         return false;
     outcomes.forEach((outcome, i) => {
-        const c = wave[i];
+        const c = unlocked[i].c;
         writeFile(run, `rolls/${characterSlug(c.name)}.json`, JSON.stringify(outcome.log, null, 2) + '\n');
         run.entries.get(c.name).chosenMoveId = outcome.log.chosenMoveId;
     });

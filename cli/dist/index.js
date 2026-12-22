@@ -8,7 +8,7 @@
  * unexported so they can change without a major version.
  */
 import path from 'path';
-import { MemoryFS, nodeFS } from './fs.js';
+import { MemoryFS, nodeFS, writableNodeFS } from './fs.js';
 import { YamlRulesLoader } from './linter/yaml-loader.js';
 import { compileProject } from './compiler/atproto.js';
 import { buildContext, renderMarkdown } from './context/bundle.js';
@@ -38,7 +38,7 @@ export function init(dest, options = {}) {
     }
     return initUniverse(src, target);
 }
-export { MemoryFS, nodeFS };
+export { MemoryFS, nodeFS, writableNodeFS };
 // Named, not `export *`: everything listed is a compatibility promise, and the
 // affect module's internals should stay free to change.
 export { BUILTIN_BASINS, CORE_AFFECT_LABELS, buildAffectVocabulary, classifyAttractorBasin, formatAffectPromptInjection, getBehavioralDirectives, normalizeAffectLabel, parseAffectDeclaration, resolveAffectLabel, } from './compiler/affect.js';
@@ -46,11 +46,11 @@ import { codexRelativeTimeDiagnostics } from './linter/codex-time.js';
 import { openUniverse, openMemoryUniverse, openInput as open } from './universe.js';
 export { openUniverse, openMemoryUniverse };
 export { briefBundles, sampleBrief, sampleBriefs, sceneRun, composeNarrator, } from './probabilistic/pipeline.js';
-export { SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, KNOWS_HEADING, AFTER_HEADING, loadSceneSpec, characterSlug, } from './probabilistic/scene-spec.js';
+export { LockedMoveSchema, SceneSpecSchema, SCENE_STAGES, REMOTE_SETUP_NOTE, KNOWS_HEADING, AFTER_HEADING, loadSceneSpec, parseSceneSpec, characterSlug, } from './probabilistic/scene-spec.js';
 export { runScene } from './probabilistic/scene.js';
 export { mapLimit } from './probabilistic/scene-stages/run.js';
 export { MODEL_PRICES, PRICES_CHECKED, ESTIMATED_OUTPUT_TOKENS, MOVES_OUTPUT_SCHEMA, createWriterClient, estimateMoves, priceFor, renderEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, } from './probabilistic/writer.js';
-export { ESTIMATED_DRAFT_OUTPUT_TOKENS, checkDraftSecrets, draftSceneProse, estimateDraft, renderDraftEstimateMarkdown, renderDraftPrompt, resolveDrafterSettings, createDrafterClient, prepareDraftInput, draftScene, } from './probabilistic/drafter.js';
+export { ESTIMATED_DRAFT_OUTPUT_TOKENS, SCRIPT_OUTPUT_SCHEMA, checkDraftSecrets, draftSceneProse, draftSceneScript, estimateDraft, estimateDraftScript, renderDraftEstimateMarkdown, renderDraftPrompt, renderScriptDraftPrompt, renderScriptTranscript, resolveDrafterSettings, createDrafterClient, prepareDraftInput, draftScene, } from './probabilistic/drafter.js';
 /** Runs every continuity check `pinakes lint` runs. Never writes or deletes anything. */
 export function lint(input) {
     const u = open(input);
@@ -139,8 +139,8 @@ export function affectStateAt(input, character, asOf) {
 }
 // ------------------------------------------------------------------ probabilistic & review layer
 import { buildFirstAppearanceLedgerFromEngine, filterLedgerBeforeChapter, renderFirstAppearancesMarkdown, } from './compiler/first-appearances.js';
-import { CharacterBriefSchema, CharacterMoveSchema, MoveIdSchema, ReasoningEffortSchema, } from './probabilistic/schemas.js';
-import { THREE_MOVE_BRIEF_CONTRACT, MOVES_ONLY_BRIEF_CONTRACT, collectConstraintRules, evaluateDeterministicMask, isConstraintActive, renderCharacterBriefPrompt, renderWriterBriefPrompt, resolveBriefRoute, } from './probabilistic/brief.js';
+import { CharacterBriefSchema, CharacterMoveSchema, MoveIdSchema, ReasoningEffortSchema, ScriptLineSchema, SceneScriptSchema, } from './probabilistic/schemas.js';
+import { THREE_MOVE_BRIEF_CONTRACT, MOVES_ONLY_BRIEF_CONTRACT, collectConstraintRules, evaluateDeterministicMask, evaluateMoveMask, isConstraintActive, renderCharacterBriefPrompt, renderWriterBriefPrompt, resolveBriefRoute, } from './probabilistic/brief.js';
 import { MOVE_IDS, computeSeed, sampleCharacterMove, } from './probabilistic/sampler.js';
 import { DEFAULT_NARRATOR_GUIDANCE, REMOTE_PRESENCE_GUIDANCE, composeNarratorBundle, detectOverlappingPhysicalTells, renderNarratorBundleMarkdown, stripToObservableSurface, } from './probabilistic/compose.js';
 import { CloudflareClefScorer, GenericLlmScorer, MockDecisionScorer, buildClefRequest, clefModelSelector, clefWireIds, createDecisionScorer, parseClefResponse, scoreBriefWithScorer, } from './probabilistic/scorer.js';
@@ -154,7 +154,7 @@ export {
 // First-appearance ledger
 filterLedgerBeforeChapter, renderFirstAppearancesMarkdown, 
 // Probabilistic schemas & Scene-Mode brief
-MoveIdSchema, CharacterMoveSchema, CharacterBriefSchema, ReasoningEffortSchema, THREE_MOVE_BRIEF_CONTRACT, MOVES_ONLY_BRIEF_CONTRACT, collectConstraintRules, evaluateDeterministicMask, isConstraintActive, renderCharacterBriefPrompt, renderWriterBriefPrompt, resolveBriefRoute, 
+MoveIdSchema, CharacterMoveSchema, CharacterBriefSchema, ReasoningEffortSchema, ScriptLineSchema, SceneScriptSchema, THREE_MOVE_BRIEF_CONTRACT, MOVES_ONLY_BRIEF_CONTRACT, collectConstraintRules, evaluateDeterministicMask, evaluateMoveMask, isConstraintActive, renderCharacterBriefPrompt, renderWriterBriefPrompt, resolveBriefRoute, 
 // Seeded sampler
 MOVE_IDS, computeSeed, sampleCharacterMove, 
 // POV-locked narrator handoff

@@ -39,14 +39,14 @@ export async function runScene(options) {
         if (!handoff)
             return finish(run, false);
     }
-    let draft;
+    let draftResult;
     if (stages.includes('draft')) {
-        draft = await draftStage(run, handoff);
-        if (draft === undefined)
+        draftResult = await draftStage(run, handoff);
+        if (!draftResult)
             return finish(run, false);
     }
     return finish(run, true, {
         ...(handoff ? { handoff } : {}),
-        ...(draft !== undefined ? { draft } : {}),
+        ...(draftResult ? { draft: draftResult.draft, ...(draftResult.script ? { script: draftResult.script } : {}) } : {}),
     });
 }

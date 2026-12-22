@@ -175,51 +175,59 @@ function escapeRegex(s) {
 }
 /**
  * Evaluates active `doNotReveal` / `heldSecrets` rules deterministically
+ * against a single character move (used for both 3-Move briefs and locked moves).
+ */
+export function evaluateMoveMask(move, target, rules) {
+    const active = rules.filter((r) => isConstraintActive(r, target));
+    const reasons = [];
+    for (const rule of active) {
+        const fields = rule.checkFields?.length ? rule.checkFields : ['say', 'tactic', 'physicalTell'];
+        const haystack = fields.map((f) => move[f] ?? '').join('\n');
+        let matched = false;
+        for (const term of rule.terms ?? []) {
+            if (!term.trim())
+                continue;
+            const re = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegex(term.trim())}(?![\\p{L}\\p{N}_])`, 'iu');
+            if (re.test(haystack)) {
+                reasons.push(`[${rule.id}] matched held term "${term}" (${rule.description})`);
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) {
+            for (const pat of rule.patterns ?? []) {
+                if (!pat)
+                    continue;
+                try {
+                    const re = new RegExp(pat, 'iu');
+                    if (re.test(haystack)) {
+                        reasons.push(`[${rule.id}] matched held pattern /${pat}/ (${rule.description})`);
+                        break;
+                    }
+                }
+                catch {
+                    // Fail closed on invalid regex in a constraint rule.
+                    reasons.push(`[${rule.id}] invalid constraint regex /${pat}/ (failed closed)`);
+                    break;
+                }
+            }
+        }
+    }
+    return { moveId: move.id, masked: reasons.length > 0, reasons };
+}
+/**
+ * Evaluates active `doNotReveal` / `heldSecrets` rules deterministically
  * against each move in a 3-Move Character Brief before sampling.
  */
 export function evaluateDeterministicMask(brief, rules) {
-    const active = rules.filter((r) => isConstraintActive(r, { book: brief.book, chapter: brief.chapter, asOf: brief.asOf }));
+    const target = { book: brief.book, chapter: brief.chapter, asOf: brief.asOf };
     const out = {
         A: { moveId: 'A', masked: false, reasons: [] },
         B: { moveId: 'B', masked: false, reasons: [] },
         C: { moveId: 'C', masked: false, reasons: [] },
     };
     for (const move of brief.moves) {
-        const reasons = [];
-        for (const rule of active) {
-            const fields = rule.checkFields?.length ? rule.checkFields : ['say', 'tactic', 'physicalTell'];
-            const haystack = fields.map((f) => move[f] ?? '').join('\n');
-            let matched = false;
-            for (const term of rule.terms ?? []) {
-                if (!term.trim())
-                    continue;
-                const re = new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegex(term.trim())}(?![\\p{L}\\p{N}_])`, 'iu');
-                if (re.test(haystack)) {
-                    reasons.push(`[${rule.id}] matched held term "${term}" (${rule.description})`);
-                    matched = true;
-                    break;
-                }
-            }
-            if (!matched) {
-                for (const pat of rule.patterns ?? []) {
-                    if (!pat)
-                        continue;
-                    try {
-                        const re = new RegExp(pat, 'iu');
-                        if (re.test(haystack)) {
-                            reasons.push(`[${rule.id}] matched held pattern /${pat}/ (${rule.description})`);
-                            break;
-                        }
-                    }
-                    catch {
-                        // Fail closed on invalid regex in a constraint rule.
-                        reasons.push(`[${rule.id}] invalid constraint regex /${pat}/ (failed closed)`);
-                        break;
-                    }
-                }
-            }
-        }
-        out[move.id] = { moveId: move.id, masked: reasons.length > 0, reasons };
+        out[move.id] = evaluateMoveMask(move, target, rules);
     }
     return out;
 }

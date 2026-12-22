@@ -4,24 +4,48 @@
  * returning a falsy value; `runScene` then calls `finish(run, false)`, which
  * still writes the manifest, so what did run is recorded.
  */
-import fs from 'node:fs';
 import path from 'path';
+import { MemoryFS, writableNodeFS } from '../../fs.js';
+import { getBookKeyFromDir, resolveStory } from '../../stories.js';
 import { openInput as open } from '../../universe.js';
 import { collectConstraintRules, renderWriterBriefPrompt } from '../brief.js';
 import { stripToObservableSurface } from '../compose.js';
 import { resolveWriterSettings } from '../writer.js';
-import { prepareDraftInput, resolveDrafterSettings } from '../drafter.js';
+import { prepareDraftInput, resolveDrafterSettings, } from '../drafter.js';
 import { briefBundles } from '../pipeline.js';
-import { SCENE_STAGES, afterBlock, characterSlug, loadSceneSpec, setupFor, sha, } from '../scene-spec.js';
-/** Loads the scene file and the previous manifest. A scene file that won't load is a result, not a run. */
+import { SCENE_STAGES, afterBlock, characterSlug, loadSceneSpec, parseSceneSpec, setupFor, sha, } from '../scene-spec.js';
+/** Joins a scene directory and relative artifact path using the right separator for `run.fs`. */
+export function sceneJoin(run, rel) {
+    return run.fs === writableNodeFS ? path.join(run.dir, rel) : path.posix.join(run.dir, rel.replace(/\\/g, '/'));
+}
+/** Loads the scene file (or inline spec) and the previous manifest. A bad spec is a result, not a run. */
 export function startRun(options) {
     const warnings = [];
     const written = [];
-    const scenePath = path.resolve(options.scenePath);
-    const dir = path.dirname(scenePath);
+    const hasPath = options.scenePath !== undefined;
+    const hasInline = options.scene !== undefined;
+    if (hasPath && hasInline) {
+        return { result: { ok: false, errors: ['Provide either `scenePath` or `scene`, not both.'], warnings, written } };
+    }
+    if (!hasPath && !hasInline) {
+        return { result: { ok: false, errors: ['Provide either `scenePath` or `scene`.'], warnings, written } };
+    }
+    let sceneFs;
+    let dir;
     let loaded;
     try {
-        loaded = loadSceneSpec(scenePath);
+        if (hasPath) {
+            sceneFs = options.sceneFs ?? writableNodeFS;
+            const isNode = sceneFs === writableNodeFS;
+            const scenePath = isNode ? path.resolve(options.scenePath) : options.scenePath.replace(/\\/g, '/');
+            dir = isNode ? path.dirname(scenePath) : path.posix.dirname(scenePath);
+            loaded = loadSceneSpec(scenePath, sceneFs);
+        }
+        else {
+            sceneFs = options.sceneFs ?? new MemoryFS({}, '/scene');
+            dir = sceneFs instanceof MemoryFS ? sceneFs.root : '/scene';
+            loaded = parseSceneSpec(options.scene);
+        }
     }
     catch (e) {
         return { result: { ok: false, errors: [e.message], warnings, written } };
@@ -29,7 +53,8 @@ export function startRun(options) {
     const { spec, setup, intent, specHash, intentHash } = loaded;
     const u = open(options.universe);
     const now = options.now ?? (() => new Date());
-    const previous = readJson(path.join(dir, 'manifest.json'));
+    const prevPath = sceneFs === writableNodeFS ? path.join(dir, 'manifest.json') : path.posix.join(dir, 'manifest.json');
+    const previous = sceneFs.exists(prevPath) ? JSON.parse(sceneFs.readFile(prevPath)) : undefined;
     const entries = new Map();
     for (const c of spec.characters) {
         const prior = previous?.characters.find((e) => e.character === c.name);
@@ -50,6 +75,7 @@ export function startRun(options) {
         run: {
             u,
             options,
+            fs: sceneFs,
             dir,
             spec,
             setup,
@@ -68,6 +94,8 @@ export function startRun(options) {
                 effort: spec.drafter?.effort,
                 priorChapters: spec.drafter?.priorChapters,
             }),
+            draftFormat: options.format ?? spec.drafter?.format ?? 'prose',
+            ...(options.speakers ?? spec.drafter?.speakers ? { speakers: options.speakers ?? spec.drafter?.speakers } : {}),
         },
     };
 }
@@ -98,17 +126,37 @@ export function finish(run, ok, extra = {}) {
     writeFile(run, 'manifest.json', JSON.stringify(manifest, null, 2) + '\n');
     return { ok, errors: run.errors, warnings: run.warnings, written: run.written, manifest, ...extra };
 }
-export function readJson(file) {
-    if (!fs.existsSync(file))
+export function exists(run, rel) {
+    return run.fs.exists(sceneJoin(run, rel));
+}
+export function readText(run, rel) {
+    const file = sceneJoin(run, rel);
+    if (!run.fs.exists(file))
         return undefined;
-    return JSON.parse(fs.readFileSync(file, 'utf-8'));
+    return run.fs.readFile(file);
+}
+export function readJson(run, rel) {
+    const raw = readText(run, rel);
+    if (raw === undefined)
+        return undefined;
+    return JSON.parse(raw);
 }
 /** Writes a file under the scene directory and records it in `written`. */
 export function writeFile(run, rel, content) {
-    const abs = path.join(run.dir, rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, content, 'utf-8');
+    run.fs.writeFile(sceneJoin(run, rel), content);
     run.written.push(rel);
+}
+/** Resolves the book key from the scene spec, any saved moves file, or the story directory. */
+export function resolveBookKey(run) {
+    if (run.spec.book)
+        return run.spec.book;
+    for (const c of run.spec.characters) {
+        const saved = readJson(run, `moves/${characterSlug(c.name)}.json`);
+        if (saved?.book)
+            return saved.book;
+    }
+    const found = resolveStory(run.u.engine, run.spec.story);
+    return 'error' in found ? undefined : getBookKeyFromDir(found.dir);
 }
 /**
  * Builds the observable-only `after` block for a character from already-sampled
@@ -120,7 +168,7 @@ export function writeFile(run, rel, content) {
 export function resolveAfterText(run, c, allowMissing) {
     if (!c.after?.length)
         return '';
-    const { spec, dir, errors } = run;
+    const { spec, errors } = run;
     const byNorm = new Map(spec.characters.map((m) => [m.name.trim().toLowerCase(), m]));
     const observed = [];
     let failed = false;
@@ -129,7 +177,7 @@ export function resolveAfterText(run, c, allowMissing) {
         if (!depChar)
             continue;
         const rel = `rolls/${characterSlug(depChar.name)}.json`;
-        const log = readJson(path.join(dir, rel));
+        const log = readJson(run, rel);
         if (!log) {
             if (!allowMissing) {
                 errors.push(`${c.name}: depends on '${depChar.name}' via \`after\`, but ${rel} is missing. Run earlier waves through sample first.`);

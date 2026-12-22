@@ -13,7 +13,12 @@ import path from 'path';
 import type { Config } from '../config.js';
 import { resolveStory } from '../stories.js';
 import { openInput as open, type UniverseInput } from '../universe.js';
-import type { NarratorHandoffBundle, SecretConstraintRule } from './schemas.js';
+import {
+  SceneScriptSchema,
+  type NarratorHandoffBundle,
+  type ScriptLine,
+  type SecretConstraintRule,
+} from './schemas.js';
 import { renderNarratorBundleMarkdown } from './compose.js';
 import { collectConstraintRules, isConstraintActive } from './brief.js';
 import {
@@ -101,25 +106,59 @@ export function resolveDrafterSettings(
   };
 }
 
-/**
- * Renders the single user message sent to the blind narrator drafter:
- * the POV-locked handoff, the writing guide, and any prior chapter prose
- * for cadence/continuity.
- */
-export function renderDraftPrompt(input: DraftInput): string {
-  const out: string[] = [
-    '# Scene Prose Draft Request',
-    '',
-    'Draft the scene prose in markdown based strictly on the Narrator Handoff Bundle below.',
-    '',
-    'Rules:',
-    '- Output prose only: no YAML frontmatter, no commentary, no notes before or after the scene.',
-    '- Honor the third-person-limited POV lock: render interiority ONLY for the POV character.',
-    '- Weave each character\'s sampled move and physical tell into natural, living dialogue and scene rhythm rather than splicing verbatim blocks.',
-    '- Never invent or reveal secrets or future plot beats that are not in the handoff or prior chapter prose.',
-    '',
-  ];
+export type DraftFormat = 'prose' | 'script';
 
+export interface ScriptSpeaker {
+  id: string;
+  name: string;
+}
+
+export interface DraftScriptOptions {
+  speakers?: ScriptSpeaker[];
+  strictSpeakers?: boolean;
+  extraInstructions?: string;
+}
+
+export interface DraftScriptResult {
+  ok: boolean;
+  error?: string;
+  title?: string;
+  lines?: ScriptLine[];
+  transcript?: string;
+  /** The model that answered: differs from the request after a refusal fallback. */
+  model?: string;
+  usage?: WriterUsage;
+  /** Active held-secret matches found in the drafted script. */
+  secretHits?: string[];
+}
+
+export const SCRIPT_OUTPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    lines: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          speaker: { type: 'string' },
+          text: { type: 'string' },
+          direction: { type: 'string' },
+          spoken: { type: 'boolean' },
+          pauseAfterMs: { type: 'integer' },
+          paragraph: { type: 'integer' },
+        },
+        required: ['speaker', 'text'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['lines'],
+  additionalProperties: false,
+} as const;
+
+function renderHandoffContext(input: DraftInput): string[] {
+  const out: string[] = [];
   // Strip embedded writingGuide from the handoff render if we attach it cleanly
   // in its own section below, so we never send the guide twice.
   const guideText = input.writingGuideContent?.trim() || input.handoff.writingGuide?.content?.trim();
@@ -145,6 +184,87 @@ export function renderDraftPrompt(input: DraftInput): string {
       out.push(`### Chapter ${ch.chapterNum}${ch.title ? ` — ${ch.title}` : ''}`, '', ch.body.trim(), '');
     }
   }
+  return out;
+}
+
+/**
+ * Renders the single user message sent to the blind narrator drafter:
+ * the POV-locked handoff, the writing guide, and any prior chapter prose
+ * for cadence/continuity.
+ */
+export function renderDraftPrompt(input: DraftInput): string {
+  const out: string[] = [
+    '# Scene Prose Draft Request',
+    '',
+    'Draft the scene prose in markdown based strictly on the Narrator Handoff Bundle below.',
+    '',
+    'Rules:',
+    '- Output prose only: no YAML frontmatter, no commentary, no notes before or after the scene.',
+    '- Honor the third-person-limited POV lock: render interiority ONLY for the POV character.',
+    '- Weave each character\'s sampled move and physical tell into natural, living dialogue and scene rhythm rather than splicing verbatim blocks.',
+    '- Never invent or reveal secrets or future plot beats that are not in the handoff or prior chapter prose.',
+    '',
+    ...renderHandoffContext(input),
+  ];
+
+  return out.join('\n').replace(/\n{3,}/g, '\n\n') + '\n';
+}
+
+/** Formats a speaker-tagged script as readable markdown for `draft.md`. */
+export function renderScriptTranscript(lines: ScriptLine[], speakers?: ScriptSpeaker[]): string {
+  const names = new Map<string, string>();
+  names.set('narrator', 'Narrator');
+  for (const s of speakers ?? []) {
+    names.set(s.id, s.name);
+    names.set(s.id.toLowerCase(), s.name);
+  }
+  const out: string[] = [];
+  for (const line of lines) {
+    if (line.spoken === false) {
+      const trimmed = line.text.trim();
+      out.push(/^(-{3,}|\*{3,}|(?:\*\s+){2,}\*)$/.test(trimmed) ? '---' : `*${trimmed}*`);
+      continue;
+    }
+    const label = names.get(line.speaker) ?? names.get(line.speaker.toLowerCase()) ?? line.speaker;
+    const dir = line.direction?.trim() ? ` [${line.direction.trim()}]` : '';
+    out.push(`**${label}:**${dir} ${line.text.trim()}`);
+  }
+  return out.join('\n\n') + '\n';
+}
+
+/**
+ * Renders the single user message sent to the blind narrator drafter when
+ * producing a speaker-tagged audio/podcast script instead of prose.
+ */
+export function renderScriptDraftPrompt(input: DraftInput, options: DraftScriptOptions = {}): string {
+  const speakerGuide = options.speakers?.length
+    ? options.speakers.map((s) => `- \`${s.id}\` — ${s.name}`).join('\n')
+    : '- Use `"narrator"` for narration and each character\'s canonical name or slug for dialogue.';
+
+  const out: string[] = [
+    '# Scene Script Draft Request',
+    '',
+    'Draft a speaker-tagged multi-voice script as structured JSON matching the output schema, based strictly on the Narrator Handoff Bundle below.',
+    '',
+    '## Speakers',
+    '',
+    '- `narrator` — Narrator',
+    speakerGuide,
+    '',
+    '## Rules',
+    '',
+    '- Output structured JSON only (`title` optional, `lines` non-empty array of script lines).',
+    '- Every spoken line uses `"speaker": "narrator"` for narration/description or one of the character speaker IDs above for spoken dialogue.',
+    '- Keep dialogue clean (no quotation marks around spoken dialogue text, no speaker prefixes inside `text`).',
+    '- Use optional `direction` for brief vocal delivery notes (e.g. "quietly", "dryly", "out of breath").',
+    '- Use `spoken: false` with `"text": "---"` for scene breaks or headings (emitted as silence rather than TTS).',
+    '- Honor the third-person-limited POV lock: render interiority ONLY for the POV character (via narrator lines).',
+    '- Weave each character\'s sampled move and physical tell into natural, living dialogue and concise narrator lines rather than splicing verbatim blocks.',
+    '- Never invent or reveal secrets or future plot beats that are not in the handoff or prior chapter prose.',
+    ...(options.extraInstructions?.trim() ? ['', '## Additional Instructions', '', options.extraInstructions.trim()] : []),
+    '',
+    ...renderHandoffContext(input),
+  ];
 
   return out.join('\n').replace(/\n{3,}/g, '\n\n') + '\n';
 }
@@ -299,6 +419,146 @@ export async function estimateDraft(
   };
 }
 
+function scriptRequestBody(prompt: string, settings: DrafterSettings): Record<string, unknown> {
+  return {
+    model: settings.model,
+    max_tokens: settings.maxTokens,
+    ...(settings.fallbacks ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+    output_config: {
+      effort: settings.effort,
+      format: { type: 'json_schema', schema: SCRIPT_OUTPUT_SCHEMA },
+    },
+    messages: [{ role: 'user', content: prompt }],
+  };
+}
+
+/**
+ * Drafts a speaker-tagged multi-voice script via the Anthropic API. Fails closed
+ * on API error, refusal, `max_tokens`, invalid JSON/schema, unknown speakers
+ * (when `strictSpeakers` is set), or active held-secret leaks.
+ */
+export async function draftSceneScript(
+  client: WriterClient,
+  input: DraftInput,
+  settings: DrafterSettings,
+  rules: SecretConstraintRule[],
+  options: DraftScriptOptions = {}
+): Promise<DraftScriptResult> {
+  const prompt = renderScriptDraftPrompt(input, options);
+  let response: any;
+  try {
+    response = await client.beta.messages.create(scriptRequestBody(prompt, settings));
+  } catch (e: any) {
+    return { ok: false, error: `draft: the script drafter call failed: ${e?.message ?? String(e)}` };
+  }
+
+  const model: string = response?.model ?? settings.model;
+  const usage: WriterUsage = {
+    inputTokens: response?.usage?.input_tokens ?? 0,
+    outputTokens: response?.usage?.output_tokens ?? 0,
+  };
+  const cost = priceFor(model, usage.inputTokens, usage.outputTokens);
+  if (cost !== undefined) usage.cost = cost;
+
+  if (response?.stop_reason === 'refusal') {
+    const category = response?.stop_details?.category;
+    return { ok: false, model, usage, error: `draft: the script drafter refused${category ? ` (${category})` : ''}.` };
+  }
+  if (response?.stop_reason === 'max_tokens') {
+    return {
+      ok: false,
+      model,
+      usage,
+      error: `draft: the script drafter hit max_tokens (${settings.maxTokens}) before finishing. Raise probabilistic.drafter.maxTokens.`,
+    };
+  }
+
+  const rawText = (response?.content ?? [])
+    .filter((b: any) => b?.type === 'text')
+    .map((b: any) => b.text)
+    .join('')
+    .trim();
+
+  if (!rawText) {
+    return { ok: false, model, usage, error: 'draft: the script drafter returned empty output.' };
+  }
+
+  let json: unknown;
+  try {
+    json = JSON.parse(rawText);
+  } catch {
+    return { ok: false, model, usage, error: 'draft: the script drafter reply was not JSON.' };
+  }
+
+  const parsed = SceneScriptSchema.safeParse(json);
+  if (!parsed.success) {
+    const why = parsed.error.issues.map((i) => `${i.path.join('.') || 'script'}: ${i.message}`).join('; ');
+    return { ok: false, model, usage, error: `draft: the script drafter returned invalid script JSON: ${why}` };
+  }
+
+  const { title, lines } = parsed.data;
+  const transcript = renderScriptTranscript(lines, options.speakers);
+
+  if (options.strictSpeakers && options.speakers?.length) {
+    const allowed = new Set(['narrator', ...options.speakers.map((s) => s.id)]);
+    const unknown = [...new Set(lines.filter((l) => l.spoken !== false && !allowed.has(l.speaker)).map((l) => l.speaker))];
+    if (unknown.length > 0) {
+      return {
+        ok: false,
+        title,
+        lines,
+        transcript,
+        model,
+        usage,
+        error: `draft: script used unknown speaker(s): ${unknown.join(', ')}. Allowed: ${[...allowed].join(', ')}.`,
+      };
+    }
+  }
+
+  const combinedText = [title, ...lines.map((l) => l.text)].filter(Boolean).join('\n');
+  const secretHits = checkDraftSecrets(
+    combinedText,
+    { book: input.handoff.book, chapter: input.handoff.chapter, asOf: input.handoff.asOf },
+    rules
+  );
+  if (secretHits.length > 0) {
+    return {
+      ok: false,
+      title,
+      lines,
+      transcript,
+      model,
+      usage,
+      secretHits,
+      error: `draft: drafted script matched active held-secret rule(s): ${secretHits.join('; ')}`,
+    };
+  }
+
+  return { ok: true, title, lines, transcript, model, usage, secretHits: [] };
+}
+
+/** Counts input tokens for the script draft prompt and estimates cost. Makes no generation call. */
+export async function estimateDraftScript(
+  client: WriterClient,
+  input: DraftInput,
+  settings: DrafterSettings,
+  options: DraftScriptOptions = {}
+): Promise<DraftEstimate> {
+  const body = scriptRequestBody(renderScriptDraftPrompt(input, options), settings);
+  const counted = await client.beta.messages.countTokens({
+    model: body.model,
+    messages: body.messages,
+  });
+  const cost = priceFor(settings.model, counted.input_tokens, ESTIMATED_DRAFT_OUTPUT_TOKENS);
+  return {
+    model: settings.model,
+    inputTokens: counted.input_tokens,
+    outputTokens: ESTIMATED_DRAFT_OUTPUT_TOKENS,
+    ...(cost !== undefined ? { cost, batchCost: cost / 2 } : {}),
+    pricesChecked: PRICES_CHECKED,
+  };
+}
+
 export function renderDraftEstimateMarkdown(est: DraftEstimate): string {
   const money = (n?: number) => (n === undefined ? 'unpriced' : `$${n.toFixed(4)}`);
   return [
@@ -406,6 +666,12 @@ export interface DraftSceneOptions {
   model?: string;
   effort?: WriterEffort;
   priorChapters?: number;
+  /** Output format: `prose` (default) or `script` (speaker-tagged lines). */
+  format?: DraftFormat;
+  /** Character speaker definitions when `format` is `script`. */
+  speakers?: ScriptSpeaker[];
+  /** Reject unknown spoken speaker ids when `format` is `script`. */
+  strictSpeakers?: boolean;
   /** Count tokens and price the draft; generate nothing. */
   estimate?: boolean;
   /** The Anthropic client; defaults to one keyed by `probabilistic.drafter.apiKeyEnv`. */
@@ -417,14 +683,17 @@ export interface DraftSceneResult {
   errors: string[];
   warnings: string[];
   draft?: string;
+  script?: ScriptLine[];
+  title?: string;
   model?: string;
   usage?: WriterUsage;
   estimate?: DraftEstimate;
 }
 
 /**
- * Drafts a scene's prose from a composed handoff, without a scene directory:
- * the library and MCP route to the blind narrator drafter. Writes nothing.
+ * Drafts a scene's prose (or speaker-tagged script) from a composed handoff,
+ * without a scene directory: the library and MCP route to the blind narrator
+ * drafter. Writes nothing.
  */
 export async function draftScene(input: UniverseInput, options: DraftSceneOptions): Promise<DraftSceneResult> {
   const u = open(input);
@@ -444,9 +713,35 @@ export async function draftScene(input: UniverseInput, options: DraftSceneOption
     return { ok: false, errors: [...errors, `draft: ${e.message}`], warnings };
   }
 
+  const format = options.format ?? 'prose';
+  const scriptOpts: DraftScriptOptions = {
+    ...(options.speakers ? { speakers: options.speakers } : {}),
+    ...(options.strictSpeakers !== undefined ? { strictSpeakers: options.strictSpeakers } : {}),
+  };
+
   if (options.estimate) {
-    const estimate = await estimateDraft(client, prepared.input, settings);
+    const estimate =
+      format === 'script'
+        ? await estimateDraftScript(client, prepared.input, settings, scriptOpts)
+        : await estimateDraft(client, prepared.input, settings);
     return { ok: true, errors, warnings, estimate };
+  }
+
+  if (format === 'script') {
+    const res = await draftSceneScript(client, prepared.input, settings, collectConstraintRules(u.config), scriptOpts);
+    if (!res.ok || !res.lines || !res.transcript) {
+      return { ok: false, errors: [...errors, res.error ?? 'draft: the script drafter failed.'], warnings, model: res.model, usage: res.usage };
+    }
+    return {
+      ok: true,
+      errors,
+      warnings,
+      draft: res.transcript,
+      script: res.lines,
+      ...(res.title ? { title: res.title } : {}),
+      model: res.model,
+      usage: res.usage,
+    };
   }
 
   const res = await draftSceneProse(client, prepared.input, settings, collectConstraintRules(u.config));

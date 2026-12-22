@@ -1,12 +1,34 @@
 import { z } from 'zod';
+import { type UniverseFS, type WritableUniverseFS } from '../fs.js';
 import type { UniverseInput } from '../universe.js';
-import type { MoveId, NarratorHandoffBundle, Presence } from './schemas.js';
+import type { MoveId, NarratorHandoffBundle, Presence, ScriptLine } from './schemas.js';
 import type { DecisionScorer } from './scorer.js';
 import type { MovesEstimate, WriterClient, WriterUsage } from './writer.js';
-import type { DraftEstimate } from './drafter.js';
+import type { DraftEstimate, DraftFormat, ScriptSpeaker } from './drafter.js';
+export declare const LockedMoveSchema: z.ZodObject<{
+    tactic: z.ZodString;
+    notice: z.ZodDefault<z.ZodString>;
+    say: z.ZodString;
+    holdBack: z.ZodDefault<z.ZodString>;
+    physicalTell: z.ZodDefault<z.ZodString>;
+}, "strip", z.ZodTypeAny, {
+    tactic: string;
+    notice: string;
+    say: string;
+    holdBack: string;
+    physicalTell: string;
+}, {
+    tactic: string;
+    say: string;
+    notice?: string | undefined;
+    holdBack?: string | undefined;
+    physicalTell?: string | undefined;
+}>;
+export type LockedMove = z.infer<typeof LockedMoveSchema>;
 /**
  * A scene file: everything one scene's brief, moves, sample and compose
- * stages need, in one place. Its outputs are written next to it.
+ * stages need, in one place. Its outputs are written next to it (or into
+ * `sceneFs` when running in memory).
  */
 export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
     /** Goes into every character's seed, so two scenes on one date draw apart. */
@@ -47,6 +69,31 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
          */
         knows: z.ZodOptional<z.ZodString>;
         /**
+         * Optional pre-decided move (e.g. a player's recorded reply or fixed
+         * author beat). Skips brief/writer/scorer while still running
+         * held-secret checks and exposing only the observable surface to
+         * reactive `after:` characters and the narrator.
+         */
+        lockedMove: z.ZodOptional<z.ZodObject<{
+            tactic: z.ZodString;
+            notice: z.ZodDefault<z.ZodString>;
+            say: z.ZodString;
+            holdBack: z.ZodDefault<z.ZodString>;
+            physicalTell: z.ZodDefault<z.ZodString>;
+        }, "strip", z.ZodTypeAny, {
+            tactic: string;
+            notice: string;
+            say: string;
+            holdBack: string;
+            physicalTell: string;
+        }, {
+            tactic: string;
+            say: string;
+            notice?: string | undefined;
+            holdBack?: string | undefined;
+            physicalTell?: string | undefined;
+        }>>;
+        /**
          * Optional list of other characters in this scene whose winning
          * observable move (`say`, plus `physicalTell` if in-room) this
          * character hears/sees before acting. Runs in topological waves.
@@ -71,6 +118,13 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
         knows?: string | undefined;
+        lockedMove?: {
+            tactic: string;
+            notice: string;
+            say: string;
+            holdBack: string;
+            physicalTell: string;
+        } | undefined;
         after?: string[] | undefined;
     }, {
         name: string;
@@ -80,6 +134,13 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         } | undefined;
         presence?: "in-room" | "remote" | undefined;
         knows?: string | undefined;
+        lockedMove?: {
+            tactic: string;
+            say: string;
+            notice?: string | undefined;
+            holdBack?: string | undefined;
+            physicalTell?: string | undefined;
+        } | undefined;
         after?: string[] | undefined;
     }>, "many">;
     writer: z.ZodOptional<z.ZodObject<{
@@ -96,14 +157,35 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         model: z.ZodOptional<z.ZodString>;
         effort: z.ZodOptional<z.ZodEnum<["low", "medium", "high", "xhigh", "max"]>>;
         priorChapters: z.ZodOptional<z.ZodNumber>;
+        format: z.ZodOptional<z.ZodEnum<["prose", "script"]>>;
+        speakers: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            name: z.ZodString;
+        }, "strip", z.ZodTypeAny, {
+            name: string;
+            id: string;
+        }, {
+            name: string;
+            id: string;
+        }>, "many">>;
     }, "strip", z.ZodTypeAny, {
         model?: string | undefined;
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         priorChapters?: number | undefined;
+        format?: "prose" | "script" | undefined;
+        speakers?: {
+            name: string;
+            id: string;
+        }[] | undefined;
     }, {
         model?: string | undefined;
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         priorChapters?: number | undefined;
+        format?: "prose" | "script" | undefined;
+        speakers?: {
+            name: string;
+            id: string;
+        }[] | undefined;
     }>>;
 }, "strip", z.ZodTypeAny, {
     characters: {
@@ -114,6 +196,13 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
         knows?: string | undefined;
+        lockedMove?: {
+            tactic: string;
+            notice: string;
+            say: string;
+            holdBack: string;
+            physicalTell: string;
+        } | undefined;
         after?: string[] | undefined;
     }[];
     id: string;
@@ -133,6 +222,11 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         model?: string | undefined;
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         priorChapters?: number | undefined;
+        format?: "prose" | "script" | undefined;
+        speakers?: {
+            name: string;
+            id: string;
+        }[] | undefined;
     } | undefined;
     book?: string | undefined;
     writingGuideMode?: "path" | "embed" | undefined;
@@ -151,6 +245,13 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         } | undefined;
         presence?: "in-room" | "remote" | undefined;
         knows?: string | undefined;
+        lockedMove?: {
+            tactic: string;
+            say: string;
+            notice?: string | undefined;
+            holdBack?: string | undefined;
+            physicalTell?: string | undefined;
+        } | undefined;
         after?: string[] | undefined;
     }[];
     id: string;
@@ -170,6 +271,11 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         model?: string | undefined;
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         priorChapters?: number | undefined;
+        format?: "prose" | "script" | undefined;
+        speakers?: {
+            name: string;
+            id: string;
+        }[] | undefined;
     } | undefined;
     book?: string | undefined;
     writingGuideMode?: "path" | "embed" | undefined;
@@ -188,6 +294,13 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
         knows?: string | undefined;
+        lockedMove?: {
+            tactic: string;
+            notice: string;
+            say: string;
+            holdBack: string;
+            physicalTell: string;
+        } | undefined;
         after?: string[] | undefined;
     }[];
     id: string;
@@ -207,6 +320,11 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         model?: string | undefined;
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         priorChapters?: number | undefined;
+        format?: "prose" | "script" | undefined;
+        speakers?: {
+            name: string;
+            id: string;
+        }[] | undefined;
     } | undefined;
     book?: string | undefined;
     writingGuideMode?: "path" | "embed" | undefined;
@@ -225,6 +343,13 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         } | undefined;
         presence?: "in-room" | "remote" | undefined;
         knows?: string | undefined;
+        lockedMove?: {
+            tactic: string;
+            say: string;
+            notice?: string | undefined;
+            holdBack?: string | undefined;
+            physicalTell?: string | undefined;
+        } | undefined;
         after?: string[] | undefined;
     }[];
     id: string;
@@ -244,6 +369,11 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
         model?: string | undefined;
         effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         priorChapters?: number | undefined;
+        format?: "prose" | "script" | undefined;
+        speakers?: {
+            name: string;
+            id: string;
+        }[] | undefined;
     } | undefined;
     book?: string | undefined;
     writingGuideMode?: "path" | "embed" | undefined;
@@ -269,7 +399,7 @@ export interface SceneManifestEntry {
     briefHash?: string;
     /** Hash of the brief the moves were written from (or adopted against). */
     movesFromBriefHash?: string;
-    movesSource?: 'writer' | 'hand';
+    movesSource?: 'writer' | 'hand' | 'locked';
     model?: string;
     usage?: WriterUsage;
     chosenMoveId?: MoveId;
@@ -278,6 +408,7 @@ export interface SceneManifestDraft {
     /** Hash of the `handoff.md` the draft was written from (or adopted against). */
     fromHandoffHash?: string;
     source?: 'drafter' | 'hand';
+    format?: 'prose' | 'script';
     model?: string;
     usage?: WriterUsage;
 }
@@ -302,14 +433,22 @@ export interface SceneManifest {
 export interface RunSceneOptions {
     /** Project root or an open universe. */
     universe: UniverseInput;
-    /** Path to the scene YAML. Outputs go in its directory. */
-    scenePath: string;
+    /** Path to the scene YAML. Give this or `scene`, not both. */
+    scenePath?: string;
+    /** Inline scene spec for in-memory / Worker runs. Give this or `scenePath`, not both. */
+    scene?: SceneSpec;
+    /** Writable FS for scene artifacts. Defaults to `writableNodeFS` for `scenePath`, or a fresh `MemoryFS` for inline `scene`. */
+    sceneFs?: WritableUniverseFS;
     /** Stages to run, in order. Default: all five. */
     stages?: SceneStage[];
     /** Count tokens and price the moves (or draft, when `--stage draft`) stage instead of running it. */
     estimate?: boolean;
     /** Overrides the writer/drafter model for this run. */
     model?: string;
+    /** Overrides `spec.drafter.format` for this run (`prose` or `script`). */
+    format?: DraftFormat;
+    /** Overrides `spec.drafter.speakers` for this run. */
+    speakers?: ScriptSpeaker[];
     /** Injected writer client (tests); otherwise built from `apiKeyEnv`. */
     writerClient?: WriterClient;
     /** Injected drafter client (tests); falls back to `writerClient` or `drafter.apiKeyEnv`. */
@@ -326,6 +465,7 @@ export interface RunSceneResult {
     manifest?: SceneManifest;
     handoff?: NarratorHandoffBundle;
     draft?: string;
+    script?: ScriptLine[];
     estimate?: MovesEstimate;
     draftEstimate?: DraftEstimate;
     /** Files written, relative to the scene directory. */
@@ -334,7 +474,18 @@ export interface RunSceneResult {
 export declare const sha: (text: string) => string;
 /** File-name slug for a character. */
 export declare function characterSlug(name: string): string;
-export declare function loadSceneSpec(scenePath: string): {
+/** Validates an already-parsed scene spec object and computes its spec/intent hashes. */
+export declare function parseSceneSpec(raw: unknown, opts?: {
+    label?: string;
+    readRelative?: (rel: string) => string;
+}): {
+    spec: SceneSpec;
+    setup: string;
+    intent: string;
+    specHash: string;
+    intentHash: string;
+};
+export declare function loadSceneSpec(scenePath: string, ufs?: UniverseFS): {
     spec: SceneSpec;
     setup: string;
     intent: string;

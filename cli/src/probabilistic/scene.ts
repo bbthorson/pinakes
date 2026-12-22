@@ -46,14 +46,14 @@ export async function runScene(options: RunSceneOptions): Promise<RunSceneResult
     if (!handoff) return finish(run, false);
   }
 
-  let draft: string | undefined;
+  let draftResult: Awaited<ReturnType<typeof draftStage>>;
   if (stages.includes('draft')) {
-    draft = await draftStage(run, handoff);
-    if (draft === undefined) return finish(run, false);
+    draftResult = await draftStage(run, handoff);
+    if (!draftResult) return finish(run, false);
   }
 
   return finish(run, true, {
     ...(handoff ? { handoff } : {}),
-    ...(draft !== undefined ? { draft } : {}),
+    ...(draftResult ? { draft: draftResult.draft, ...(draftResult.script ? { script: draftResult.script } : {}) } : {}),
   });
 }
