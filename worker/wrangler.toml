@@ -28,6 +28,9 @@ PINAKES_SCENE_DIDS = ""
 # PINAKES_SERVICE_DID = "did:web:pinakes.example.com"
 # Daily cap on Workers AI Clef calls to prevent runaway agent loops.
 MAX_DAILY_CLEF_CALLS = "500"
+# Daily cap per caller DID, under the one above, so one bot answering readers
+# can't spend the whole day's Clef budget. 0 turns it off.
+MAX_DAILY_CLEF_CALLS_PER_DID = "100"
 
 # Set these via `wrangler secret put <NAME>`:
 # - GITHUB_TOKEN            (read access to the universe repo; needed if private)

@@ -345,7 +345,7 @@ describe('Pinakes Cloudflare Worker MCP', () => {
     const sceneJson: any = await sceneList.json();
     assert.deepEqual(
       sceneJson.result.tools.map((t: any) => t.name),
-      ['pinakes_context', 'pinakes_brief', 'pinakes_sample', 'pinakes_compose']
+      ['pinakes_context', 'pinakes_brief', 'pinakes_sample', 'pinakes_compose', 'pinakes_reply']
     );
 
     // First prepass succeeds (consumes 1 of 1 daily Clef call)
@@ -383,5 +383,148 @@ describe('Pinakes Cloudflare Worker MCP', () => {
     const pre2Json: any = await pre2.json();
     assert.equal(pre2Json.result.isError, true);
     assert.match(pre2Json.result.content[0].text, /Daily Workers AI Clef quota reached/);
+  });
+});
+
+/* ---- pinakes_reply: the caller's key, per request ---- */
+
+const READER_KEY = 'sk-ant-reader-key-SENTINEL';
+const SAY = 'Braised short ribs, if the oven behaves.';
+
+/** Serves DID documents as beforeEach does, and answers the Anthropic API as the move writer. */
+function withAnthropic(seen: { keys: (string | null)[] }) {
+  fetchOverride = async (url) => {
+    if (url.startsWith('https://api.anthropic.com/')) {
+      return Response.json({
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-opus-5-5',
+        stop_reason: 'end_turn',
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              moves: (['A', 'B', 'C'] as const).map((id) => ({
+                id,
+                tactic: 'Deflect warmly.',
+                notice: 'NOTICE_SENTINEL',
+                say: SAY,
+                holdBack: 'HOLDBACK_SENTINEL',
+                physicalTell: 'TELL_SENTINEL',
+              })),
+            }),
+          },
+        ],
+        usage: { input_tokens: 900, output_tokens: 200 },
+      });
+    }
+    const did = decodeURIComponent(url.replace('https://plc.directory/', ''));
+    const kp = keys.get(did);
+    return kp ? Response.json(didDoc(did, kp)) : new Response('not found', { status: 404 });
+  };
+  // The SDK reads the key off the request it builds; record it per call.
+  const inner = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith('https://api.anthropic.com/')) {
+      // SDK versions differ on where the key goes: x-api-key, or a bearer token.
+      const h = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      seen.keys.push(h.get('x-api-key') ?? h.get('authorization')?.replace(/^Bearer /, '') ?? null);
+    }
+    return inner(input, init);
+  }) as typeof fetch;
+}
+
+function replyCall(token: string, opts: { key?: string; uri?: string; id?: number } = {}) {
+  return new Request('https://pinakes.example/mcp/scene', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(opts.key ? { 'X-Anthropic-Key': opts.key } : {}),
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: opts.id ?? 1,
+      method: 'tools/call',
+      params: {
+        name: 'pinakes_reply',
+        arguments: {
+          character: 'Emma',
+          story: '01_book',
+          asOf: '2026-10-01',
+          chapter: 2,
+          inbound: { text: 'What are you cooking tonight?', author: '@reader.example', uri: opts.uri ?? 'at://did:plc:reader/app.bsky.feed.post/1' },
+        },
+      },
+    }),
+  });
+}
+
+describe('pinakes_reply on the worker', () => {
+  test('writes with the key from X-Anthropic-Key, returns only the line, and stores the key nowhere', async () => {
+    const kv = makeMockKV();
+    const puts: string[] = [];
+    const put = kv.put.bind(kv);
+    kv.put = (async (k: string, v: string, o?: unknown) => {
+      puts.push(k, v);
+      return put(k, v, o as any);
+    }) as KVNamespace['put'];
+    const env = makeEnv({ AUTH_KV: kv, MAX_DAILY_CLEF_CALLS: '10' });
+    const seen = { keys: [] as (string | null)[] };
+    withAnthropic(seen);
+
+    const res: any = await (await worker.fetch(replyCall(await mint({ lxm: LXM.scene }), { key: READER_KEY }), env)).json();
+    assert.notEqual(res.result.isError, true, res.result.content[0].text);
+    const out = JSON.parse(res.result.content[0].text);
+    assert.equal(out.status, 'reply');
+    assert.equal(out.text, SAY);
+    assert.doesNotMatch(res.result.content[0].text, /SENTINEL/);
+    assert.deepEqual(seen.keys, [READER_KEY]);
+    assert.ok(!puts.some((x) => x.includes(READER_KEY)), 'the key reached KV');
+  });
+
+  test('without the header the call fails and nothing is sent to Anthropic', async () => {
+    const env = makeEnv({ MAX_DAILY_CLEF_CALLS: '10' });
+    const seen = { keys: [] as (string | null)[] };
+    withAnthropic(seen);
+    const res: any = await (await worker.fetch(replyCall(await mint({ lxm: LXM.scene })), env)).json();
+    assert.equal(res.result.isError, true);
+    assert.match(res.result.content[0].text, /X-Anthropic-Key/);
+    assert.equal(seen.keys.length, 0);
+  });
+
+  test('a retried delivery returns the cached reply without a second writer call; an error is not cached', async () => {
+    const env = makeEnv({ MAX_DAILY_CLEF_CALLS: '10' });
+    const seen = { keys: [] as (string | null)[] };
+    withAnthropic(seen);
+    const token = await mint({ lxm: LXM.scene });
+
+    const keyless: any = await (await worker.fetch(replyCall(token), env)).json();
+    assert.equal(keyless.result.isError, true);
+
+    const first: any = await (await worker.fetch(replyCall(token, { key: READER_KEY, id: 7 }), env)).json();
+    const again: any = await (await worker.fetch(replyCall(token, { key: READER_KEY, id: 8 }), env)).json();
+    assert.equal(JSON.parse(first.result.content[0].text).status, 'reply');
+    assert.deepEqual(again.result, first.result);
+    assert.equal(again.id, 8);
+    assert.equal(seen.keys.length, 1);
+
+    await worker.fetch(replyCall(token, { key: READER_KEY, uri: 'at://did:plc:reader/app.bsky.feed.post/2' }), env);
+    assert.equal(seen.keys.length, 2);
+  });
+
+  test('MAX_DAILY_CLEF_CALLS_PER_DID caps one caller under the global budget', async () => {
+    const env = makeEnv({ MAX_DAILY_CLEF_CALLS: '10', MAX_DAILY_CLEF_CALLS_PER_DID: '1' });
+    withAnthropic({ keys: [] });
+    const token = await mint({ lxm: LXM.scene });
+    const ok: any = await (await worker.fetch(replyCall(token, { key: READER_KEY }), env)).json();
+    assert.notEqual(ok.result.isError, true, ok.result.content[0].text);
+    const capped: any = await (
+      await worker.fetch(replyCall(token, { key: READER_KEY, uri: 'at://did:plc:reader/app.bsky.feed.post/9' }), env)
+    ).json();
+    assert.equal(capped.result.isError, true);
+    assert.match(capped.result.content[0].text, new RegExp(`Clef quota for ${ALICE} reached \\(1/1`));
   });
 });

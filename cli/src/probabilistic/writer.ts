@@ -168,7 +168,19 @@ export function createWriterClient(apiKeyEnv: string): WriterClient {
       `No move writer key: set ${apiKeyEnv} (probabilistic.writer.apiKeyEnv), or write the moves files by hand.`
     );
   }
-  return new Anthropic({ apiKey }) as unknown as WriterClient;
+  return writerClientForKey(apiKey);
+}
+
+/**
+ * Builds the real client from a key the caller holds, for a host that is
+ * handed one per request (the hosted worker's `X-Anthropic-Key`) and must not
+ * put it in its environment. An empty key is an error, never a fallback to
+ * the SDK's own `ANTHROPIC_API_KEY` lookup: on a shared host that would bill
+ * the operator for someone else's call.
+ */
+export function writerClientForKey(apiKey: string): WriterClient {
+  if (!apiKey.trim()) throw new Error('No move writer key: the key given is empty.');
+  return new Anthropic({ apiKey: apiKey.trim() }) as unknown as WriterClient;
 }
 
 export function priceFor(model: string, inputTokens: number, outputTokens: number): number | undefined {

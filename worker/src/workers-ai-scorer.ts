@@ -1,7 +1,10 @@
 /**
  * Native Cloudflare Workers AI adapter for Pinakes DecisionScorer.
  * Calls `env.AI.run(model, ...)` directly with zero external HTTP hop,
- * guarded by a daily KV call quota (`MAX_DAILY_CLEF_CALLS`).
+ * guarded by a daily KV call quota (`MAX_DAILY_CLEF_CALLS`), and optionally a
+ * daily quota per caller DID (`MAX_DAILY_CLEF_CALLS_PER_DID`): Clef runs on the
+ * operator's account even when the caller pays for the writer, so one chatty
+ * bot must not be able to spend the whole day's budget.
  */
 import {
   buildClefRequest,
@@ -17,6 +20,10 @@ export interface WorkersAiClefOptions {
   model: string;
   kv?: KVNamespace;
   maxDailyCalls?: number;
+  /** The verified caller DID, for the per-DID quota. */
+  subject?: string;
+  /** Daily cap per caller DID. Unset or 0: no per-DID cap. */
+  maxDailyCallsPerDid?: number;
 }
 
 export class WorkersAiClefScorer implements DecisionScorer {
@@ -25,6 +32,8 @@ export class WorkersAiClefScorer implements DecisionScorer {
   private readonly model: string;
   private readonly kv?: KVNamespace;
   private readonly maxDailyCalls: number;
+  private readonly subject?: string;
+  private readonly maxDailyCallsPerDid: number;
 
   constructor(options: WorkersAiClefOptions) {
     this.ai = options.ai;
@@ -32,20 +41,30 @@ export class WorkersAiClefScorer implements DecisionScorer {
     this.name = `workers-ai:${options.model}`;
     this.kv = options.kv;
     this.maxDailyCalls = options.maxDailyCalls ?? 500;
+    this.subject = options.subject;
+    this.maxDailyCallsPerDid = options.maxDailyCallsPerDid ?? 0;
   }
 
   private async checkAndIncrementQuota(): Promise<void> {
-    if (!this.kv || this.maxDailyCalls <= 0) return;
+    if (!this.kv) return;
     const today = new Date().toISOString().slice(0, 10);
-    const key = `clef_usage:${today}`;
-    const raw = await this.kv.get(key);
-    const count = raw ? parseInt(raw, 10) || 0 : 0;
-    if (count >= this.maxDailyCalls) {
-      throw new Error(
-        `Daily Workers AI Clef quota reached (${count}/${this.maxDailyCalls} calls on ${today}).`
-      );
+    const counters: { key: string; max: number; label: string }[] = [];
+    if (this.maxDailyCalls > 0) counters.push({ key: `clef_usage:${today}`, max: this.maxDailyCalls, label: 'Daily Workers AI Clef quota reached' });
+    if (this.maxDailyCallsPerDid > 0) {
+      // A per-DID cap with no DID to count against would never bind; refuse.
+      if (!this.subject) throw new Error('Per-DID Clef quota is set but the caller has no DID.');
+      counters.push({
+        key: `clef_usage:${this.subject}:${today}`,
+        max: this.maxDailyCallsPerDid,
+        label: `Daily Workers AI Clef quota for ${this.subject} reached`,
+      });
     }
-    await this.kv.put(key, String(count + 1), { expirationTtl: 60 * 60 * 48 });
+    // Check every counter before bumping any, so a refused call costs nothing.
+    const counts = await Promise.all(counters.map(async (c) => parseInt((await this.kv!.get(c.key)) ?? '0', 10) || 0));
+    for (const [i, c] of counters.entries()) {
+      if (counts[i] >= c.max) throw new Error(`${c.label} (${counts[i]}/${c.max} calls on ${today}).`);
+    }
+    await Promise.all(counters.map((c, i) => this.kv!.put(c.key, String(counts[i] + 1), { expirationTtl: 60 * 60 * 48 })));
   }
 
   async score(request: DecisionScoreRequest): Promise<ScoredAnswer[]> {

@@ -19,6 +19,8 @@ export interface Env {
   /** This deployment's DID, the `aud` tokens must name. Defaults to did:web of the host. */
   PINAKES_SERVICE_DID?: string;
   MAX_DAILY_CLEF_CALLS?: string;
+  /** Daily Clef cap per caller DID, under the global one. Unset or 0: none. */
+  MAX_DAILY_CLEF_CALLS_PER_DID?: string;
 
   // Secrets (`wrangler secret put`)
   /** Reads the universe repo, for sync and the webhook. Needed for a private repo. */

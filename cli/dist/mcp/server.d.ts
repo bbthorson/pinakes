@@ -14,6 +14,11 @@
  * - `mode: 'author'` exposes the full editorial and canon suite, and
  *   `pinakes_draft` when the host supplies a drafter client.
  *
+ * `pinakes_reply` is offered in both modes when the host supplies a writer
+ * client. Unlike `pinakes_draft` it is safe on the scene endpoint: it builds
+ * its own firewalled brief from the as-of bundle, so a caller can't hand the
+ * writer anything, and the caller's own key pays for it.
+ *
  * `pinakes_draft` is author-only and opt-in because it spends the host's API
  * key on a handoff the caller supplies: on a scene endpoint, any allowed DID
  * could use it as a paid, general-purpose model.
@@ -50,6 +55,12 @@ export interface PinakesMcpServerOptions {
      * not offered. It may throw (no key), which the call reports as an error.
      */
     getDrafterClient?: () => WriterClient;
+    /**
+     * Supplies the Anthropic client for `pinakes_reply`, per call: a hosted
+     * server builds it from the caller's own key. Without it the tool is not
+     * offered. It may throw (no key), which the call reports as an error.
+     */
+    getReplyWriterClient?: () => WriterClient;
     /** Optional host-specific tools (e.g. `pinakes_sync` on Cloudflare Workers). */
     extraTools?: McpExtraTool[];
 }
@@ -75,6 +86,7 @@ export declare class PinakesMcpServer {
     private readonly getUniverse;
     private readonly getScorer?;
     private readonly getDrafterClient?;
+    private readonly getReplyWriterClient?;
     private readonly extraTools;
     constructor(options: PinakesMcpServerOptions);
     listTools(): McpToolDefinition[];
