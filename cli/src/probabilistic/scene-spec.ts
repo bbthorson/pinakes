@@ -318,7 +318,7 @@ export function loadSceneSpec(
   return parseSceneSpec(YAML.parse(raw), { label: scenePath, readRelative });
 }
 
-export function knowsBlock(knows: string | undefined): string {
+function knowsBlock(knows: string | undefined): string {
   return knows?.trim() ? `${KNOWS_HEADING}\n${knows.trim()}` : '';
 }
 

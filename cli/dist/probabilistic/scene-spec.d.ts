@@ -492,7 +492,6 @@ export declare function loadSceneSpec(scenePath: string, ufs?: UniverseFS): {
     specHash: string;
     intentHash: string;
 };
-export declare function knowsBlock(knows: string | undefined): string;
 export declare function afterBlock(observed: {
     character: string;
     say: string;

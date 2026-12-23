@@ -15,7 +15,7 @@ import { prepareDraftInput, resolveDrafterSettings, } from '../drafter.js';
 import { briefBundles } from '../pipeline.js';
 import { SCENE_STAGES, afterBlock, characterSlug, loadSceneSpec, parseSceneSpec, setupFor, sha, } from '../scene-spec.js';
 /** Joins a scene directory and relative artifact path using the right separator for `run.fs`. */
-export function sceneJoin(run, rel) {
+function sceneJoin(run, rel) {
     return run.fs === writableNodeFS ? path.join(run.dir, rel) : path.posix.join(run.dir, rel.replace(/\\/g, '/'));
 }
 /** Loads the scene file (or inline spec) and the previous manifest. A bad spec is a result, not a run. */

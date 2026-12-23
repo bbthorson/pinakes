@@ -1,7 +1,7 @@
 import { Config } from '../config.js';
 import { Registry } from '../registry/entities.js';
 import { LinterEngine } from '../linter/engine.js';
-import { type ReplayEvent, type ReplayGap, type ScaledVad, type VadVector } from './affect.js';
+import { type ReplayGap, type ScaledVad, type VadVector } from './affect.js';
 /** What a character's codex frontmatter says about their affect. */
 export interface AffectTraits {
     baseline?: VadVector;
@@ -21,12 +21,6 @@ export declare function readAffectTraits(projectRoot: string, sourceFile: string
     traits?: AffectTraits;
     problems: AffectTraitProblem[];
 };
-/** A character's affect events as replay input, in replay order: end date, then book, then chapter. */
-export declare function replayEvents(records: any[], NS: string, subject: string): (ReplayEvent & {
-    sourceFile: string;
-})[];
-/** Approved stretches that declared affect, oldest first. Drafts neither anchor nor are checked. */
-export declare function affectAnchors(records: any[], NS: string, subject: string): any[];
 export interface AffectState {
     asOf: string;
     /**

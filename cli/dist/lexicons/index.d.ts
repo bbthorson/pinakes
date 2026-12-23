@@ -2,7 +2,6 @@ import { Diagnostic } from '../linter/engine.js';
 import { buildLexiconDocs, type LexiconDoc } from './docs.js';
 import { compileLexiconDocs, type CompiledSchema } from './compile.js';
 export { buildLexiconDocs, compileLexiconDocs };
-export type { LexiconDoc, CompiledSchema };
 /**
  * Writes the universe's Lexicon documents next to its records, one JSON file
  * per NSID. These are meant to be committed: they are what a consumer needs to

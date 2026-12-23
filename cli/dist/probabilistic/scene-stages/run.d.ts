@@ -30,8 +30,6 @@ export interface SceneRun {
     draftFormat: DraftFormat;
     speakers?: ScriptSpeaker[];
 }
-/** Joins a scene directory and relative artifact path using the right separator for `run.fs`. */
-export declare function sceneJoin(run: Pick<SceneRun, 'fs' | 'dir'>, rel: string): string;
 /** Loads the scene file (or inline spec) and the previous manifest. A bad spec is a result, not a run. */
 export declare function startRun(options: RunSceneOptions): {
     run: SceneRun;

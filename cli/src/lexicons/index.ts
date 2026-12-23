@@ -14,7 +14,6 @@ import { buildLexiconDocs, type LexiconDoc } from './docs.js';
 import { compileLexiconDocs, type CompiledSchema } from './compile.js';
 
 export { buildLexiconDocs, compileLexiconDocs };
-export type { LexiconDoc, CompiledSchema };
 
 /**
  * Writes the universe's Lexicon documents next to its records, one JSON file

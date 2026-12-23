@@ -7,7 +7,7 @@ import { Diagnostic, ChapterData } from './engine.js';
  * walked), a stateEvent rule relying on `required` (never read there), and a
  * rule with neither a `pattern` nor `required: true`.
  */
-export declare const CustomRuleSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"selector", [z.ZodObject<{
+declare const CustomRuleSchema: z.ZodEffects<z.ZodDiscriminatedUnion<"selector", [z.ZodObject<{
     selector: z.ZodLiteral<"chapter">;
     validate: z.ZodEffects<z.ZodObject<{
         field: z.ZodString;
@@ -114,3 +114,4 @@ export declare class YamlRulesLoader {
     private loadRules;
     runCustomRules(chapters: ChapterData[]): Diagnostic[];
 }
+export {};

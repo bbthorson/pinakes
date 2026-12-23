@@ -353,7 +353,7 @@ export interface ReplayRates {
  * going from −30 to −10) would get no hold at all. Excess arousal never
  * changes sign as it decays, so there is no kink to integrate across.
  */
-export function decayFactor(x: VadVector, days: number, rates: ReplayRates): { factor: number; halfLifeDays: number } | undefined {
+function decayFactor(x: VadVector, days: number, rates: ReplayRates): { factor: number; halfLifeDays: number } | undefined {
   const { baseline: b, halfLifeDays: h } = rates;
   if (!b || !h || days <= 0) return undefined;
   const c = (rates.arousalHold ?? 0) * (x.arousal - b.arousal);
@@ -379,7 +379,7 @@ function lambertW0Log(lnZ: number): number {
 }
 
 /** Relaxation toward the baseline over `days`; see `decayFactor`. */
-export function decayAffect(x: VadVector, days: number, rates: ReplayRates): VadVector {
+function decayAffect(x: VadVector, days: number, rates: ReplayRates): VadVector {
   const b = rates.baseline;
   const d = decayFactor(x, days, rates);
   if (!b || !d) return x;
