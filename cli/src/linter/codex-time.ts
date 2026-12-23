@@ -25,7 +25,7 @@ const UNIT = String.raw`(?:days?|weeks?|months?|years?)`;
  * ("lately", "right now", "these days"). "The next week" is narrative time,
  * anchored to the event before it, so it isn't flagged.
  */
-export const RELATIVE_TIME_RE = new RegExp(
+const RELATIVE_TIME_RE = new RegExp(
   String.raw`\b(?:${COUNT}\s+${UNIT}\s+(?:ago|out|from now|now)|lately|these days|nowadays|right now|at the moment|(?<!\bthe\s)(?:this|last|next)\s+(?:week|month))\b`,
   'giu'
 );

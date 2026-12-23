@@ -16,8 +16,6 @@ import { coPresenceConflict } from './co-presence.js';
 import { postRegister } from './post-register.js';
 import { dayOfWeekMismatch, weekendWeekdayPhrase } from './calendar.js';
 
-export type { StoryRule, StoryRuleContext } from './types.js';
-
 export const STORY_RULES: readonly StoryRule[] = [
   duplicateChapter,
   unresolvedEntities,

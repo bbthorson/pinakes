@@ -200,7 +200,7 @@ export function loadSceneSpec(scenePath, ufs = nodeFS) {
     const readRelative = (rel) => ufs.readFile(isNode ? path.resolve(dir, rel) : path.posix.resolve(dir, rel.replace(/\\/g, '/')));
     return parseSceneSpec(YAML.parse(raw), { label: scenePath, readRelative });
 }
-export function knowsBlock(knows) {
+function knowsBlock(knows) {
     return knows?.trim() ? `${KNOWS_HEADING}\n${knows.trim()}` : '';
 }
 export function afterBlock(observed) {

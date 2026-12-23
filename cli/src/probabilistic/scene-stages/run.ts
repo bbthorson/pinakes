@@ -66,7 +66,7 @@ export interface SceneRun {
 }
 
 /** Joins a scene directory and relative artifact path using the right separator for `run.fs`. */
-export function sceneJoin(run: Pick<SceneRun, 'fs' | 'dir'>, rel: string): string {
+function sceneJoin(run: Pick<SceneRun, 'fs' | 'dir'>, rel: string): string {
   return run.fs === writableNodeFS ? path.join(run.dir, rel) : path.posix.join(run.dir, rel.replace(/\\/g, '/'));
 }
 

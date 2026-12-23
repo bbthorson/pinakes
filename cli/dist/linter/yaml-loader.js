@@ -16,7 +16,7 @@ const ruleBase = {
  * walked), a stateEvent rule relying on `required` (never read there), and a
  * rule with neither a `pattern` nor `required: true`.
  */
-export const CustomRuleSchema = z.preprocess(
+const CustomRuleSchema = z.preprocess(
 // `selector` defaults to chapter, but the union needs it present to discriminate.
 (v) => (v && typeof v === 'object' && !('selector' in v) ? { ...v, selector: 'chapter' } : v), z.discriminatedUnion('selector', [
     z.object({

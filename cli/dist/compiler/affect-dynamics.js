@@ -44,7 +44,7 @@ export function readAffectTraits(projectRoot, sourceFile, engine, vocab) {
 }
 const unscale = (s) => ({ valence: s.valence / 100, arousal: s.arousal / 100, dominance: s.dominance / 100 });
 /** A character's affect events as replay input, in replay order: end date, then book, then chapter. */
-export function replayEvents(records, NS, subject) {
+function replayEvents(records, NS, subject) {
     const chapterOf = (r) => {
         const m = String(r.chapterRef ?? '').match(/^(.*)#ch(\d+)$/);
         return m ? { book: m[1], ch: parseInt(m[2], 10) } : { book: '', ch: 0 };
@@ -63,7 +63,7 @@ export function replayEvents(records, NS, subject) {
     }));
 }
 /** Approved stretches that declared affect, oldest first. Drafts neither anchor nor are checked. */
-export function affectAnchors(records, NS, subject) {
+function affectAnchors(records, NS, subject) {
     return records
         .filter((r) => r.$type === `${NS}.character.stretch` && r.subject === subject && r.status === 'approved' && r.coordinates)
         .sort((a, b) => String(a.asOf).localeCompare(String(b.asOf)));

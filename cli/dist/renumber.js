@@ -63,7 +63,7 @@ function matchCase(source, replacement) {
  *   `05_the_dinner.md` -> `06_the_dinner.md`
  *   `ch05_dinner.md` -> `ch06_dinner.md`
  */
-export function shiftChapterFilename(fileName, oldNum, newNum) {
+function shiftChapterFilename(fileName, oldNum, newNum) {
     const m = fileName.match(/^(chapter[_-]?|ch[_-]?)?(\d+)([_.-].*|\.md)$/i);
     if (!m)
         return fileName;
@@ -81,7 +81,7 @@ export function shiftChapterFilename(fileName, oldNum, newNum) {
  * `Chapter <Word>` or `Chapter <Num>` headings in the prose body whose number
  * matches `oldNum`.
  */
-export function rewriteChapterContent(content, oldNum, newNum) {
+function rewriteChapterContent(content, oldNum, newNum) {
     const lines = content.split(/\r?\n/);
     const eol = content.includes('\r\n') ? '\r\n' : '\n';
     let fmClose = -1;
@@ -194,7 +194,7 @@ function findReferenceScanFiles(storyDir) {
     return [...files].sort();
 }
 const STALE_CH_REF_RE = /\b(?:Ch\.?\s*|Chapter\s+)(\d+)\b/gi;
-export function scanStaleChapterReferences(projectRoot, storyDir, from, delta) {
+function scanStaleChapterReferences(projectRoot, storyDir, from, delta) {
     const refs = [];
     for (const abs of findReferenceScanFiles(storyDir)) {
         const rel = path.relative(projectRoot, abs);

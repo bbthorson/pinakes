@@ -126,7 +126,7 @@ function paragraphs(body: string): string[] {
  * Trailing quote marks are stripped first so a line ending on a nested quotation
  * still reads as the speech it is.
  */
-export function hasSpeech(paragraph: string): boolean {
+function hasSpeech(paragraph: string): boolean {
   for (const m of paragraph.matchAll(DIALOGUE)) {
     const s = m[1].trim();
     if (/[.!?…]/.test(s)) return true;
@@ -143,7 +143,7 @@ function signalsFor(config: Config): Signal[] {
 
 // ------------------------------------------------------------------ tells
 
-export function reportTells(chapters: ChapterData[], config: Config): string {
+function reportTells(chapters: ChapterData[], config: Config): string {
   const signals = signalsFor(config);
   const out: string[] = [
     '# Mechanical pre-pass',
@@ -356,7 +356,7 @@ export function reportTells(chapters: ChapterData[], config: Config): string {
  * tell is sameness of move across chapters, which only exists at the level of
  * the whole set. Assembly is the value. The `SHORT` flag is a footnote on it.
  */
-export function reportClosers(chapters: ChapterData[], config: Config): string {
+function reportClosers(chapters: ChapterData[], config: Config): string {
   const limit = config.prose?.closerMaxWords ?? 12;
   const out: string[] = [
     '# Chapter closers',

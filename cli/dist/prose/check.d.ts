@@ -36,27 +36,6 @@ export interface Signal {
  * what it is, and cannot be read as a verdict by accident.
  */
 export declare const DEFAULT_SIGNALS: Signal[];
-/**
- * Whether a paragraph contains quoted speech.
- *
- * Quote marks alone do not mean dialogue: narration scare-quotes phrases too (an
- * LLC name, a sign, the word one character uses for another's mood). A span is
- * speech when it completes a sentence, or when it breaks off on the comma or
- * dash that hands a fragment to its dialogue tag and opens like a sentence.
- * Trailing quote marks are stripped first so a line ending on a nested quotation
- * still reads as the speech it is.
- */
-export declare function hasSpeech(paragraph: string): boolean;
-export declare function reportTells(chapters: ChapterData[], config: Config): string;
-/**
- * Every chapter's final paragraph, in order, in one file.
- *
- * This is a reading aid, not a detector, and the report says so in its own text.
- * The taxonomy states the epiphany-button close has zero mechanical signal: the
- * tell is sameness of move across chapters, which only exists at the level of
- * the whole set. Assembly is the value. The `SHORT` flag is a footnote on it.
- */
-export declare function reportClosers(chapters: ChapterData[], config: Config): string;
 export type ProseReport = 'tells' | 'closers';
 /** The requested reports as Markdown, keyed by report name. Nothing is printed or written. */
 export declare function buildProseReports(chapters: ChapterData[], config: Config, which: ProseReport | 'all'): Partial<Record<ProseReport, string>>;

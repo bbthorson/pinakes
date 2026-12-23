@@ -273,7 +273,7 @@ export function daysBetween(from, to) {
  * going from −30 to −10) would get no hold at all. Excess arousal never
  * changes sign as it decays, so there is no kink to integrate across.
  */
-export function decayFactor(x, days, rates) {
+function decayFactor(x, days, rates) {
     const { baseline: b, halfLifeDays: h } = rates;
     if (!b || !h || days <= 0)
         return undefined;
@@ -300,7 +300,7 @@ function lambertW0Log(lnZ) {
     return w;
 }
 /** Relaxation toward the baseline over `days`; see `decayFactor`. */
-export function decayAffect(x, days, rates) {
+function decayAffect(x, days, rates) {
     const b = rates.baseline;
     const d = decayFactor(x, days, rates);
     if (!b || !d)

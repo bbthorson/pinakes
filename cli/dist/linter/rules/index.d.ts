@@ -9,7 +9,6 @@
  */
 import type { Diagnostic } from '../engine.js';
 import type { StoryRule, StoryRuleContext } from './types.js';
-export type { StoryRule, StoryRuleContext } from './types.js';
 export declare const STORY_RULES: readonly StoryRule[];
 /** Runs every rule not set to `off` over one story. */
 export declare function runStoryRules(ctx: StoryRuleContext): Diagnostic[];

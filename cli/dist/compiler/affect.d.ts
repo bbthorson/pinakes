@@ -119,34 +119,6 @@ export interface ReplayRates {
     arousalHold?: number;
 }
 /**
- * The fraction of a state's distance from baseline left after `days`, and the
- * single half-life that would have left the same fraction.
- *
- * With `arousalHold` off it is `0.5^(days / halfLifeDays)`. With it on, the
- * rate depends on the arousal excess `e` as the state decays, so it is solved,
- * not read once from the starting state: every dimension shares the rate, so
- * each keeps the same fraction `g` of its distance, and `e = e0·g`. From
- * `dg/dt = −ln2·g / (H·(1 + k·e0·g))`,
- *
- *   ln g + k·e0·(g − 1) = −ln2·t / H,
- *
- * whose solution is `g = W(c·e^(c − ln2·t/H)) / c` with `c = k·e0` and W the
- * Lambert W function. Exact, so the trace never depends on a step size.
- *
- * The excess is measured from the character's baseline, not from zero, so a
- * character at rest decays exactly as before whatever their resting arousal:
- * on an absolute scale, everyone with a keyed-up baseline would hold their
- * calm states longer too, and a low-arousal character's agitation (Oliver
- * going from −30 to −10) would get no hold at all. Excess arousal never
- * changes sign as it decays, so there is no kink to integrate across.
- */
-export declare function decayFactor(x: VadVector, days: number, rates: ReplayRates): {
-    factor: number;
-    halfLifeDays: number;
-} | undefined;
-/** Relaxation toward the baseline over `days`; see `decayFactor`. */
-export declare function decayAffect(x: VadVector, days: number, rates: ReplayRates): VadVector;
-/**
  * One chapter's affect for one character. `to` is set for a label transition,
  * which is an endpoint: the character ends the chapter there, whatever they
  * entered with. A numeric declaration has only `delta`, a shift.
