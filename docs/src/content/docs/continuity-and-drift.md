@@ -37,7 +37,8 @@ block is merged over the defaults, so it only needs the rules you change:
 | `did-in-codex`, `handle-in-codex` | `error`, not configurable | A `did` or `handle` in a character's codex frontmatter. A character's account lives on its registry entry only; the codex value is not read, so move it |
 | `invalid-registry-entry` | `error`, not configurable | An `entities.yaml` entry missing a required field (`id`, `type`, `displayName`) or with a field of the wrong type. It is left out of the registry, so nothing resolves to it |
 | `duplicate-chapter` | `error`, not configurable | Two chapter files in one story declaring the same `chapter` number, which would compile two scenes under one id |
-| `co-presence-conflict` | `warning` | A character present in two chapters with overlapping dates and no shared location |
+| `co-presence-conflict` | `warning` | A character present in two chapters with overlapping dates and no shared location, unless both are on the same single day at `time:`s that share no hour |
+| `on-page-summary-for` | `error`, not configurable | An `on_page_summary_for` entry that names nobody registered, names someone outside `characters_present`, or has no text. No summary of that chapter is used until it's fixed |
 | `post-register` | `error` | A post anchored to a chapter where its author is in a non-public register |
 | `stretch-source-future` | `error` | A stretch citing a source that **ends** after its `asOf`: a character drawing on what has not happened yet |
 | `stretch-source-unresolved` | `error` | A stretch source that is not a compiled record id |
@@ -114,10 +115,18 @@ chapter 2 is `[Emma's Apartment]`, both on 2026-10-04. They share Emma's
 apartment, so Emma being in both is not a contradiction — she went to the market
 in the morning and hosted dinner that evening.
 
-Which is also why this is a **warning and not an error**. Overlap is computed at
-date granularity; the `time:` field (`"morning → afternoon"`, `"evening"`) is
-not read. Two genuinely sequential scenes in different places on the same day
-will flag. The rule is a prompt to look, not a verdict.
+**Two chapters on one day can be told apart by `time:`.** `"morning"` and
+`"evening"` share no hour, so a character can be in both. The words it reads are
+`early morning`, `morning`, `mid-morning`, `late morning`, `midday`, `noon`,
+`early afternoon`, `afternoon`, `mid-afternoon`, `late afternoon`,
+`early evening`, `evening`, `late evening`, `night`, `late night` and
+`overnight`, spans of them (`"morning → afternoon"`), and anything in
+parentheses is ignored. Neighbouring parts overlap, so `late afternoon` against
+`early evening` still flags. A missing time, one it can't read, or a chapter
+that covers more than one day counts as any time, and flags as before.
+
+It is still a **warning and not an error**: two scenes an hour apart in
+different places will flag. The rule is a prompt to look, not a verdict.
 
 ### Custom YAML rules
 

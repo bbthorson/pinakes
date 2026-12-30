@@ -471,7 +471,10 @@ export function buildContext(
       if (recentMode !== 'off' && currentBook && String(s.id).startsWith(`scene.${currentBook}.`)) {
         const afterStretch = !stretchAsOf || ends(s) > stretchAsOf;
         if (afterStretch) {
-          if (typeof s.onPageSummary === 'string' && s.onPageSummary.trim()) {
+          const own = (s.onPageSummaryFor ?? []).find((e: { subject: string; text: string }) => e.subject === id);
+          if (own) {
+            summary = own.text;
+          } else if (typeof s.onPageSummary === 'string' && s.onPageSummary.trim()) {
             summary = s.onPageSummary.trim();
           } else if (recentMode === 'pov-only' && s.pov === id && typeof s.primaryEvent === 'string' && s.primaryEvent.trim()) {
             summary = s.primaryEvent.trim();

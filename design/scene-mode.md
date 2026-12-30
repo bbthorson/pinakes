@@ -1,7 +1,7 @@
 ---
 title: Scene Mode 2.2 — scene files, a blind move writer, and cost estimates
 status: implemented
-implemented_in: Pinakes 2.2.0, 2.3.0 (knows), 2.4.0 (intentHash, moves-only prompt, writingGuideMode, tell overlap, reactive after waves, recentScenes), 2.5.0 (draft stage)
+implemented_in: Pinakes 2.2.0, 2.3.0 (knows), 2.4.0 (intentHash, moves-only prompt, writingGuideMode, tell overlap, reactive after waves, recentScenes), 2.5.0 (draft stage), 2.8.0 (outside writers, one character at a time)
 date: 2026-12-12
 driver: Supper Club Secrets, drafting Book 3 Ch 1 through the whole Scene-Mode chain by hand
 depends_on: probabilistic layer (brief, sample, compose), held-secret rules
@@ -55,6 +55,15 @@ existing command, record or seed changes unless a new field is used.
   never another brief or the handoff. It is the third place a fact can go,
   after the setup (everyone) and `intent` (the narrator): a reveal a character
   brings into a scene. Added in 2.3.0.
+- **2026-12-30. A writer outside Pinakes goes through export and import**
+  (§5). Where the built-in writer can't be called, isolated subagents write
+  from the same brief. They are recorded as `movesSource: subagent`, not
+  `hand`: one was given only a brief, the other may have read the plan. Pinakes
+  checks what came back, and can't check what the writer read. Added in 2.8.0.
+- **2026-12-30. One character can be rewritten or rerolled** (§5). Correcting
+  one `knows` shouldn't change anyone else's draw. A draw records the hash of
+  the moves it was made from, so `compose` can't use one that has been
+  overtaken; draws from before 2.8 have no hash and compose as they did.
 - **2026-12-12. `codex-relative-time` is a warning** (§7). The fix is
   rewording canon, which is the author's call, and a stale clock is not a
   firewall breach.

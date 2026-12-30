@@ -34,7 +34,7 @@ characters:
     after: [Emma]        # optional: react to earlier characters' observable moves
     writer:              # optional: this character's own model and effort
       model: claude-sonnet-5-5
-# optional: reroll, scorer (clef | clef-flash | llm | mock), floor,
+# optional: reroll (also per character), scorer (clef | clef-flash | llm | mock), floor,
 # temperature, writingGuide, writingGuideMode (embed | path),
 # writer: { model, effort }, drafter: { model, effort, priorChapters }
 ```
@@ -90,11 +90,71 @@ changed since its moves were written, or `handoff.md` has changed since
 output: delete the file to write it again. `compose` refuses rolls drawn for a
 different scene id.
 
+A draw is tied to the moves it was made from. If a character's moves change
+after it, by hand or by `--rewrite`, `compose` stops until they are sampled
+again.
+
+## One character at a time
+
+```sh
+pinakes scene scene.yaml --stage moves --rewrite Luis   # new moves for Luis
+pinakes scene scene.yaml --stage sample --only Luis     # and a new draw
+```
+
+`--rewrite` writes the named characters' moves again; `--only` limits `brief`,
+`moves` and `sample` to the named characters. Nobody else's moves or draws are
+touched. The old moves are kept if the writer fails.
+
+To keep the moves and draw again, give that character a `reroll` in the scene
+file. It goes into their seed alone, over the scene's own `reroll`:
+
+```yaml
+characters:
+  - name: Luis
+    reroll: 2
+```
+
+Someone who reacts to a character (`after:`) was written against the old draw.
+They are left as they are, with a warning.
+
+## A writer outside Pinakes
+
+The built-in writer needs an Anthropic key. Without one, any writer that can
+read a file can write the moves, such as a coding agent's subagents:
+
+```sh
+pinakes scene scene.yaml --export-briefs /tmp/briefs  # /tmp/briefs/<character>/brief.md
+# one writer per folder: read brief.md, write moves.json beside it
+pinakes scene scene.yaml --import-moves /tmp/briefs --model <who-wrote-them>
+pinakes scene scene.yaml --stage sample
+```
+
+Export to a folder **outside the project**, and give each writer only its own
+folder. Each holds one character's brief and nothing else, the same text the
+built-in writer is sent. `moves.json` is `{"moves": [A, B, C]}`, as the brief
+describes.
+
+The import checks each file as it would the built-in writer's reply: three valid
+moves, not all masked by a held-secret rule, written from this scene's current
+brief. One bad file and none are taken. It won't replace moves that are already
+there unless you name the character with `--rewrite`. The manifest records
+`movesSource: subagent`, apart from `writer` (Pinakes called the model) and
+`hand` (a file someone put there). Pinakes can't see what else an outside writer
+read, so keeping it blind is up to you.
+
+With `after:`, the characters who react are exported once the ones they react to
+have been sampled: export, import, `--stage sample --only <the first ones>`, and
+export again.
+
 ## Options
 
 | Option | Required | Default | What it does |
 | --- | --- | --- | --- |
 | `--stage <stage>` |  | `all` | One stage, or all: all \| brief \| moves \| sample \| compose \| draft |
 | `--model <id>` |  |  | Writer/drafter model for this run (overrides the scene file and pinakes.yaml) |
+| `--only <names>` |  |  | Run `brief`, `moves` and `sample` for these characters only (comma-separated) |
+| `--rewrite <names>` |  |  | Write these characters' moves again, over the ones on disk |
+| `--export-briefs <dir>` |  |  | Write each brief to its own folder, for a writer outside Pinakes; runs no stage |
+| `--import-moves <dir>` |  |  | Check and take the `moves.json` files written beside those briefs; runs no stage |
 | `--estimate` |  |  | Count tokens and price the moves stage (or draft with `--stage draft`); generate nothing |
 | `-r, --root <path>` |  | current directory | Project root directory |

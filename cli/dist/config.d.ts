@@ -138,6 +138,7 @@ export declare const ConfigSchema: z.ZodObject<{
          * - `pov-only`: uses `onPageSummary` if present, otherwise `primaryEvent`
          *   only for scenes where this character was the POV.
          * - `on-page-only`: uses `onPageSummary` only (never `primaryEvent`).
+         * In both, a character's own `on_page_summary_for` entry wins.
          */
         recentScenes: z.ZodDefault<z.ZodObject<{
             mode: z.ZodDefault<z.ZodEnum<["off", "pov-only", "on-page-only"]>>;

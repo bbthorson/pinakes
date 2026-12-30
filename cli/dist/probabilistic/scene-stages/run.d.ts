@@ -1,7 +1,8 @@
 import { type WritableUniverseFS } from '../../fs.js';
 import { type Universe } from '../../universe.js';
-import type { NarratorHandoffBundle, SecretConstraintRule } from '../schemas.js';
+import type { CharacterBrief, NarratorHandoffBundle, SecretConstraintRule } from '../schemas.js';
 import { type CharacterBriefPromptBundle } from '../brief.js';
+import { type WriterUsage } from '../writer.js';
 import { type DraftFormat, type DrafterSettings, type DraftInput, type ScriptSpeaker } from '../drafter.js';
 import { sha, type RunSceneOptions, type RunSceneResult, type SceneManifest, type SceneManifestEntry, type SceneSpec, type SceneStage } from '../scene-spec.js';
 export type CastMember = SceneSpec['characters'][number];
@@ -22,6 +23,10 @@ export interface SceneRun {
     errors: string[];
     warnings: string[];
     written: string[];
+    /** The characters brief, moves and sample run for: all of them, unless `only` or `rewrite` was given. */
+    selected: Set<string>;
+    /** The characters whose moves on disk are to be replaced. */
+    rewriting: Set<string>;
     /** Brief bundles built this run, by character name. */
     bundles: Map<string, CharacterBriefPromptBundle>;
     /** Each character's observed `after` block, once their dependencies are sampled. */
@@ -36,6 +41,19 @@ export declare function startRun(options: RunSceneOptions): {
 } | {
     result: RunSceneResult;
 };
+/**
+ * Saves a character's checked moves with their provenance, and retires any
+ * draw made from the moves they replace. A roll from before draws recorded
+ * their moves has no hash to compare, so it is given the old moves' hash here.
+ */
+export declare function saveMoves(run: SceneRun, c: CastMember, brief: CharacterBrief, provenance: {
+    briefHash: string;
+    source: 'writer' | 'subagent';
+    model?: string;
+    usage?: WriterUsage;
+}): void;
+/** Why a character's roll can't be used, or undefined when it can. */
+export declare function staleRoll(run: SceneRun, name: string): string | undefined;
 export declare function ran(run: SceneRun, stage: SceneStage): void;
 /** Totals the token use, writes `manifest.json` and builds the result. */
 export declare function finish(run: SceneRun, ok: boolean, extra?: Partial<RunSceneResult>): RunSceneResult;

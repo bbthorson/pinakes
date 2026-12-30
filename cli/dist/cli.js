@@ -4,7 +4,7 @@ import readline from 'readline';
 import { Command } from 'commander';
 import path from 'path';
 import fs from 'fs';
-import { init, openUniverse, lint, compile, context, proseCheck, renderContextMarkdown, briefBundles, renderCharacterBriefPrompt, sampleBrief, sampleBriefs, sceneRun, runScene, mapLimit, SCENE_STAGES, createWriterClient, resolveDrafterSettings, createDrafterClient, estimateMoves, renderEstimateMarkdown, renderDraftEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, collectConstraintRules, renumber, composeNarrator, renderNarratorBundleMarkdown, reviewSlices, renderReviewSliceMarkdown, reviewPrepass, renderMergedFindingsMarkdown, createDecisionScorer, replyAsCharacter, loadCalibrationJsonl, runCalibration, renderCalibrationMarkdown, PinakesMcpServer, TEMPORAL_LENSES, } from './index.js';
+import { init, openUniverse, lint, compile, context, proseCheck, renderContextMarkdown, briefBundles, renderCharacterBriefPrompt, sampleBrief, sampleBriefs, sceneRun, runScene, exportSceneBriefs, importSceneMoves, mapLimit, SCENE_STAGES, createWriterClient, resolveDrafterSettings, createDrafterClient, estimateMoves, renderEstimateMarkdown, renderDraftEstimateMarkdown, resolveWriterSettings, writeCharacterMoves, collectConstraintRules, renumber, composeNarrator, renderNarratorBundleMarkdown, reviewSlices, renderReviewSliceMarkdown, reviewPrepass, renderMergedFindingsMarkdown, createDecisionScorer, replyAsCharacter, loadCalibrationJsonl, runCalibration, renderCalibrationMarkdown, PinakesMcpServer, TEMPORAL_LENSES, } from './index.js';
 // Exit cleanly when downstream pipes close early (e.g. `pinakes review --json | head`).
 process.stdout.on('error', (err) => {
     if (err.code === 'EPIPE')
@@ -458,12 +458,48 @@ program
     .option('--stage <stage>', `One stage, or all: ${['all', ...SCENE_STAGES].join(' | ')}`, 'all')
     .option('--model <id>', 'Writer/drafter model for this run (overrides the scene file and pinakes.yaml)')
     .option('--format <format>', 'Draft output format: prose | script')
+    .option('--only <names>', 'Run brief, moves and sample for these characters only (comma-separated)')
+    .option('--rewrite <names>', 'Write these characters\' moves again, over the ones on disk, and leave everyone else as they are')
+    .option('--export-briefs <dir>', 'Write each brief to its own folder in <dir>, for a blind writer outside Pinakes; runs no stage')
+    .option('--import-moves <dir>', 'Check and take the moves.json files written beside those briefs; runs no stage')
     .option('--estimate', 'Count tokens and price the moves stage (or draft with --stage draft); generate nothing')
     .option('-r, --root <path>', 'Project root directory', process.cwd())
-    .action(async (file, options) => {
+    .action(async (file, options, command) => {
     const root = path.resolve(options.root);
     try {
         const stage = String(options.stage);
+        const cast = {
+            ...(options.only !== undefined ? { only: splitList(options.only) } : {}),
+            ...(options.rewrite !== undefined ? { rewrite: splitList(options.rewrite) } : {}),
+        };
+        // `--rewrite ""` (an unset shell variable) would otherwise mean everyone.
+        if (Object.values(cast).some((names) => names.length === 0)) {
+            console.error('Error: --only and --rewrite need at least one name.');
+            process.exit(1);
+        }
+        if (options.exportBriefs !== undefined || options.importMoves !== undefined) {
+            if (options.exportBriefs !== undefined && options.importMoves !== undefined) {
+                console.error('Error: give --export-briefs or --import-moves, not both.');
+                process.exit(1);
+            }
+            if (options.estimate || command.getOptionValueSource('stage') !== 'default') {
+                console.error('Error: --export-briefs and --import-moves run no stage: leave out --stage and --estimate.');
+                process.exit(1);
+            }
+            const request = { universe: openUniverse(root), scenePath: path.resolve(file), model: options.model, ...cast };
+            const res = options.exportBriefs !== undefined
+                ? exportSceneBriefs(request, path.resolve(options.exportBriefs))
+                : importSceneMoves(request, path.resolve(options.importMoves));
+            for (const w of res.warnings)
+                console.error(`Warning: ${w}`);
+            for (const w of res.written)
+                console.error(`Wrote ${w}`);
+            for (const e of res.errors)
+                console.error(`Error: ${e}`);
+            if (!res.ok)
+                process.exit(1);
+            return;
+        }
         if (stage !== 'all' && !SCENE_STAGES.includes(stage)) {
             console.error(`Error: --stage must be one of ${['all', ...SCENE_STAGES].join(', ')}.`);
             process.exit(1);
@@ -479,6 +515,7 @@ program
             stages: options.estimate ? (stage === 'draft' ? ['draft'] : []) : stage === 'all' ? undefined : [stage],
             estimate: Boolean(options.estimate),
             model: options.model,
+            ...cast,
             ...(format ? { format: format } : {}),
         });
         for (const w of res.warnings)

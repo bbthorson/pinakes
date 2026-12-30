@@ -7,7 +7,7 @@ import type { NarratorHandoffBundle, SampleRollLog } from '../schemas.js';
 import { renderNarratorBundleMarkdown, type WinningCharacterMove } from '../compose.js';
 import { composeNarrator } from '../pipeline.js';
 import { characterSlug } from '../scene-spec.js';
-import { ran, readJson, resolveBookKey, writeFile, type SceneRun } from './run.js';
+import { ran, readJson, resolveBookKey, staleRoll, writeFile, type SceneRun } from './run.js';
 
 /** Writes `handoff.md` and `handoff.json`. Undefined when it couldn't compose. */
 export function composeStage(run: SceneRun): NarratorHandoffBundle | undefined {
@@ -22,6 +22,11 @@ export function composeStage(run: SceneRun): NarratorHandoffBundle | undefined {
     }
     if (log.scene !== spec.id) {
       errors.push(`${c.name}: ${rel} was not drawn for scene '${spec.id}'. Run the sample stage again.`);
+      continue;
+    }
+    const stale = c.lockedMove ? undefined : staleRoll(run, c.name);
+    if (stale) {
+      errors.push(stale);
       continue;
     }
     winningMoves.push({

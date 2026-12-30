@@ -49,6 +49,8 @@ export interface ChapterData {
   custody: CustodyEntry[];
   beatPurpose: string | null;
   onPageSummary?: string | null;
+  /** `on_page_summary_for:`, raw: `chapterSummariesFor` reads it and reports what's malformed. */
+  onPageSummaryFor?: unknown;
   /**
    * The chapter's prose, everything after the closing frontmatter fence. The
    * linter reads frontmatter, not prose, by design; `prose-check` is the one
@@ -208,6 +210,7 @@ export class LinterEngine {
         custody,
         beatPurpose: data.beat_purpose || null,
         onPageSummary: data.on_page_summary || data.scene_summary || null,
+        onPageSummaryFor: data.on_page_summary_for,
         body,
       });
     }

@@ -1,3 +1,4 @@
+import { chapterSummariesFor } from '../linter/summaries.js';
 import fs from 'fs';
 import path from 'path';
 import { lintStretches } from '../linter/stretches.js';
@@ -265,6 +266,13 @@ export function compileProject(projectRoot, config, registry, engine, options = 
                 }
                 return ids;
             };
+            // A per-character summary that can't be applied takes the shared one
+            // down with it. `context` doesn't stop on a compile error, so falling
+            // back would show that character what the entry was there to withhold.
+            const summaries = chapterSummariesFor(ch, registry);
+            for (const message of summaries.problems) {
+                diagnostics.push({ file: ch.relativeFilePath, rule: 'on-page-summary-for', severity: 'error', message });
+            }
             scenes.push(compact({
                 $type: `${NS}.scene`,
                 id: sceneId,
@@ -282,7 +290,8 @@ export function compileProject(projectRoot, config, registry, engine, options = 
                 participants: present(resolvePeople(ch.charactersPresent)),
                 referenced: present(resolvePeople(ch.charactersReferenced)),
                 primaryEvent: ch.beatPurpose || undefined,
-                onPageSummary: ch.onPageSummary || undefined,
+                onPageSummary: summaries.problems.length ? undefined : ch.onPageSummary || undefined,
+                onPageSummaryFor: present(summaries.entries),
                 createdAt,
                 sourceFile: ch.relativeFilePath,
             }));

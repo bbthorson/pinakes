@@ -34,7 +34,7 @@ export async function estimateDraftStage(run: SceneRun): Promise<RunSceneResult>
 }
 
 export async function estimateMovesStage(run: SceneRun): Promise<RunSceneResult> {
-  const unlocked = run.spec.characters.filter((c) => !c.lockedMove);
+  const unlocked = run.spec.characters.filter((c) => !c.lockedMove && run.selected.has(c.name));
   if (unlocked.length === 0) {
     const estimate: MovesEstimate = {
       lines: [],
