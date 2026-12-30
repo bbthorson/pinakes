@@ -76,6 +76,8 @@ export const SceneSpecSchema = z
            * reactive `after:` characters and the narrator.
            */
           lockedMove: LockedMoveSchema.optional(),
+          /** This character's own reroll token, over the scene's: a new draw for them and no one else. */
+          reroll: z.union([z.string(), z.number()]).optional(),
           /**
            * Optional list of other characters in this scene whose winning
            * observable move (`say`, plus `physicalTell` if in-room) this
@@ -182,9 +184,16 @@ export interface SceneManifestEntry {
   briefHash?: string;
   /** Hash of the brief the moves were written from (or adopted against). */
   movesFromBriefHash?: string;
-  movesSource?: 'writer' | 'hand' | 'locked';
+  /**
+   * Who wrote the moves. `subagent` came through `importSceneMoves`: a writer
+   * outside Pinakes that was handed the brief. `hand` is anyone else, and may
+   * have read the plan.
+   */
+  movesSource?: 'writer' | 'subagent' | 'hand' | 'locked';
   model?: string;
   usage?: WriterUsage;
+  /** Hash of the moves file the draw was made from. A later edit makes the draw stale. */
+  rollFromMovesHash?: string;
   chosenMoveId?: MoveId;
 }
 
@@ -223,6 +232,14 @@ export interface RunSceneOptions {
   sceneFs?: WritableUniverseFS;
   /** Stages to run, in order. Default: all five. */
   stages?: SceneStage[];
+  /** Run brief, moves and sample for these characters only. Everyone else's files are left as they are. */
+  only?: string[];
+  /**
+   * Write these characters' moves again, over the ones on disk. Implies `only`
+   * for them. The old moves stay until the new ones are in hand, so a writer
+   * that fails loses nothing.
+   */
+  rewrite?: string[];
   /** Count tokens and price the moves (or draft, when `--stage draft`) stage instead of running it. */
   estimate?: boolean;
   /** Overrides the writer/drafter model for this run. */

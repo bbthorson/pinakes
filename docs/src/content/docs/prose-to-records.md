@@ -103,7 +103,29 @@ beat_purpose: "The empty Saturday stall plus the Paolo precedent turn one disapp
 | `registers` | one `character.stateEvent` each | The map's keys are character names |
 | `custody` | one `custodyEvent` each | A list; see below |
 | `beat_purpose` | `scene.primaryEvent` | |
+| `on_page_summary` | `scene.onPageSummary` | What anyone present saw. Later context bundles give it to every participant |
+| `on_page_summary_for` | `scene.onPageSummaryFor` | A map of character to their own summary; see below |
 | `tags` | `scene.tags` | Accepts `[a, b]` or a hand-typed `a, b` |
+
+### Summaries for one character
+
+`on_page_summary` goes to everyone in `characters_present`, so it can only say
+what all of them saw. When someone stepped out or came in late, give them their
+own:
+
+```yaml
+on_page_summary: "Emma buys bread, and hears from Basia that the loan officer has gone."
+on_page_summary_for:
+  Leo: "Leo waits outside on a call while Emma buys bread."
+```
+
+Leo's later [context bundles](/pinakes/commands/context/) carry his line in
+place of the shared one; everyone else's are unchanged. A name that doesn't
+resolve, isn't in `characters_present`, or has no text is an error, and until
+it's fixed that chapter gives nobody a summary, so nobody is shown what the
+entry was there to withhold. Summaries reach bundles when
+`context.recentScenes.mode` is set. Both fields are part of the scene record, so
+they are published with it.
 
 ### Recording a hand-off
 

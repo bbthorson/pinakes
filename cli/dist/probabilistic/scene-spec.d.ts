@@ -93,6 +93,8 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             holdBack?: string | undefined;
             physicalTell?: string | undefined;
         }>>;
+        /** This character's own reroll token, over the scene's: a new draw for them and no one else. */
+        reroll: z.ZodOptional<z.ZodUnion<[z.ZodString, z.ZodNumber]>>;
         /**
          * Optional list of other characters in this scene whose winning
          * observable move (`say`, plus `physicalTell` if in-room) this
@@ -117,6 +119,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             model?: string | undefined;
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
+        reroll?: string | number | undefined;
         knows?: string | undefined;
         lockedMove?: {
             tactic: string;
@@ -132,6 +135,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             model?: string | undefined;
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
+        reroll?: string | number | undefined;
         presence?: "in-room" | "remote" | undefined;
         knows?: string | undefined;
         lockedMove?: {
@@ -195,6 +199,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             model?: string | undefined;
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
+        reroll?: string | number | undefined;
         knows?: string | undefined;
         lockedMove?: {
             tactic: string;
@@ -243,6 +248,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             model?: string | undefined;
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
+        reroll?: string | number | undefined;
         presence?: "in-room" | "remote" | undefined;
         knows?: string | undefined;
         lockedMove?: {
@@ -293,6 +299,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             model?: string | undefined;
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
+        reroll?: string | number | undefined;
         knows?: string | undefined;
         lockedMove?: {
             tactic: string;
@@ -341,6 +348,7 @@ export declare const SceneSpecSchema: z.ZodEffects<z.ZodObject<{
             model?: string | undefined;
             effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
         } | undefined;
+        reroll?: string | number | undefined;
         presence?: "in-room" | "remote" | undefined;
         knows?: string | undefined;
         lockedMove?: {
@@ -399,9 +407,16 @@ export interface SceneManifestEntry {
     briefHash?: string;
     /** Hash of the brief the moves were written from (or adopted against). */
     movesFromBriefHash?: string;
-    movesSource?: 'writer' | 'hand' | 'locked';
+    /**
+     * Who wrote the moves. `subagent` came through `importSceneMoves`: a writer
+     * outside Pinakes that was handed the brief. `hand` is anyone else, and may
+     * have read the plan.
+     */
+    movesSource?: 'writer' | 'subagent' | 'hand' | 'locked';
     model?: string;
     usage?: WriterUsage;
+    /** Hash of the moves file the draw was made from. A later edit makes the draw stale. */
+    rollFromMovesHash?: string;
     chosenMoveId?: MoveId;
 }
 export interface SceneManifestDraft {
@@ -441,6 +456,14 @@ export interface RunSceneOptions {
     sceneFs?: WritableUniverseFS;
     /** Stages to run, in order. Default: all five. */
     stages?: SceneStage[];
+    /** Run brief, moves and sample for these characters only. Everyone else's files are left as they are. */
+    only?: string[];
+    /**
+     * Write these characters' moves again, over the ones on disk. Implies `only`
+     * for them. The old moves stay until the new ones are in hand, so a writer
+     * that fails loses nothing.
+     */
+    rewrite?: string[];
     /** Count tokens and price the moves (or draft, when `--stage draft`) stage instead of running it. */
     estimate?: boolean;
     /** Overrides the writer/drafter model for this run. */

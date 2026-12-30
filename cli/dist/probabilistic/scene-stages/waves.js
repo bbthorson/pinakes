@@ -10,7 +10,7 @@ import { createDecisionScorer } from '../scorer.js';
 import { createWriterClient, writeCharacterMoves } from '../writer.js';
 import { sampleBriefs } from '../pipeline.js';
 import { characterSlug, computeWaves, scorerSetupFor } from '../scene-spec.js';
-import { buildBundle, exists, mapLimit, ran, readJson, resolveAfterText, resolveBookKey, sha, writeFile, writerPrompt, writerSettingsFor, } from './run.js';
+import { buildBundle, exists, mapLimit, ran, readJson, readText, resolveAfterText, resolveBookKey, saveMoves, sha, writeFile, writerPrompt, writerSettingsFor, } from './run.js';
 function lockedMoveOf(c) {
     return { id: 'A', ...c.lockedMove };
 }
@@ -48,7 +48,8 @@ export async function runWaves(run) {
             return undefined;
         }
     };
-    for (const wave of computeWaves(spec.characters)) {
+    for (const all of computeWaves(spec.characters)) {
+        const wave = all.filter((c) => run.selected.has(c.name));
         for (const c of wave) {
             if (c.lockedMove)
                 continue;
@@ -75,12 +76,14 @@ export async function runWaves(run) {
         if (stages.includes('sample') && !(await sampleWave(run, wave, scorer)))
             return false;
     }
-    if (stages.includes('brief'))
-        ran(run, 'brief');
-    if (stages.includes('moves'))
-        ran(run, 'moves');
-    if (stages.includes('sample'))
-        ran(run, 'sample');
+    // A stage run for one character isn't done until everyone has its file.
+    for (const [stage, dir, ext] of [['brief', 'briefs', 'md'], ['moves', 'moves', 'json'], ['sample', 'rolls', 'json']]) {
+        if (!stages.includes(stage))
+            continue;
+        const done = (c) => run.selected.has(c.name) || Boolean(c.lockedMove) || exists(run, `${dir}/${characterSlug(c.name)}.${ext}`);
+        if (spec.characters.every(done))
+            ran(run, stage);
+    }
     return true;
 }
 function briefWave(run, wave) {
@@ -114,9 +117,9 @@ async function movesWave(run, wave, getWriterClient) {
         const rel = `moves/${characterSlug(c.name)}.json`;
         const current = sha(writerPrompt(run, c.name));
         entry.briefHash = current;
-        if (exists(run, rel)) {
+        if (exists(run, rel) && !run.rewriting.has(c.name)) {
             if (entry.movesFromBriefHash && entry.movesFromBriefHash !== current) {
-                errors.push(`${c.name}: ${rel} was written from an older brief. Delete it to write the moves again, or check it against briefs/${characterSlug(c.name)}.md and delete its movesFromBriefHash in manifest.json.`);
+                errors.push(`${c.name}: ${rel} was written from an older brief. Write the moves again with --rewrite, or check it against briefs/${characterSlug(c.name)}.md and delete its movesFromBriefHash in manifest.json.`);
                 continue;
             }
             if (!entry.movesFromBriefHash) {
@@ -138,20 +141,27 @@ async function movesWave(run, wave, getWriterClient) {
         toWrite.forEach(({ c, rel, current }, i) => {
             const res = results[i];
             const entry = entries.get(c.name);
-            if (res.usage)
-                entry.usage = res.usage;
-            if (res.model)
-                entry.model = res.model;
             if (!res.ok || !res.brief) {
+                // Tokens were spent whether or not the moves were usable, but a
+                // failed rewrite leaves the old moves in place, with their provenance.
+                if (!exists(run, rel)) {
+                    if (res.usage)
+                        entry.usage = res.usage;
+                    if (res.model)
+                        entry.model = res.model;
+                }
                 errors.push(res.error ?? `${c.name}: the writer failed.`);
                 return;
             }
             const masked = ['A', 'B', 'C'].filter((id) => res.mask?.[id].masked);
             if (masked.length)
                 run.warnings.push(`${c.name}: move${masked.length > 1 ? 's' : ''} ${masked.join(', ')} masked by held-secret rules.`);
-            writeFile(run, rel, JSON.stringify(res.brief, null, 2) + '\n');
-            entry.movesFromBriefHash = current;
-            entry.movesSource = 'writer';
+            saveMoves(run, c, res.brief, {
+                briefHash: current,
+                source: 'writer',
+                ...(res.model ? { model: res.model } : {}),
+                ...(res.usage ? { usage: res.usage } : {}),
+            });
         });
     }
     return errors.length === 0;
@@ -192,7 +202,7 @@ async function sampleWave(run, wave, scorer) {
             temperature: 1,
             ...(spec.beatType ? { beatType: spec.beatType } : {}),
             scene: spec.id,
-            ...(spec.reroll !== undefined ? { reroll: spec.reroll } : {}),
+            ...((c.reroll ?? spec.reroll) !== undefined ? { reroll: c.reroll ?? spec.reroll } : {}),
             scorer: 'locked',
             rawProbs: { A: 1, B: 0, C: 0 },
             maskedMoves: [],
@@ -206,6 +216,7 @@ async function sampleWave(run, wave, scorer) {
         const entry = run.entries.get(c.name);
         entry.chosenMoveId = 'A';
         entry.movesSource = 'locked';
+        delete entry.rollFromMovesHash;
     }
     // One character at a time, so each scorer sees only that character's
     // `knows` and observed `after` moves on top of the shared setup.
@@ -219,7 +230,7 @@ async function sampleWave(run, wave, scorer) {
             temperature: spec.temperature,
             beatType: spec.beatType,
             scene: spec.id,
-            reroll: spec.reroll,
+            reroll: c.reroll ?? spec.reroll,
         });
         if (sampled.errors.length)
             errors.push(...sampled.errors);
@@ -231,7 +242,9 @@ async function sampleWave(run, wave, scorer) {
     outcomes.forEach((outcome, i) => {
         const c = unlocked[i].c;
         writeFile(run, `rolls/${characterSlug(c.name)}.json`, JSON.stringify(outcome.log, null, 2) + '\n');
-        run.entries.get(c.name).chosenMoveId = outcome.log.chosenMoveId;
+        const entry = run.entries.get(c.name);
+        entry.chosenMoveId = outcome.log.chosenMoveId;
+        entry.rollFromMovesHash = sha(readText(run, `moves/${characterSlug(c.name)}.json`));
     });
     return true;
 }

@@ -13,6 +13,7 @@ import { duplicateChapter } from './duplicate-chapter.js';
 import { unresolvedEntities } from './unresolved-entities.js';
 import { missingDate, nonSequentialDates } from './dates.js';
 import { coPresenceConflict } from './co-presence.js';
+import { onPageSummaryFor } from './on-page-summary.js';
 import { postRegister } from './post-register.js';
 import { dayOfWeekMismatch, weekendWeekdayPhrase } from './calendar.js';
 
@@ -22,6 +23,7 @@ export const STORY_RULES: readonly StoryRule[] = [
   missingDate,
   nonSequentialDates,
   coPresenceConflict,
+  onPageSummaryFor,
   postRegister,
   dayOfWeekMismatch,
   weekendWeekdayPhrase,

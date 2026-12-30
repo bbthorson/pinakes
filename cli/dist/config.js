@@ -206,6 +206,7 @@ export const ConfigSchema = z.object({
          * - `pov-only`: uses `onPageSummary` if present, otherwise `primaryEvent`
          *   only for scenes where this character was the POV.
          * - `on-page-only`: uses `onPageSummary` only (never `primaryEvent`).
+         * In both, a character's own `on_page_summary_for` entry wins.
          */
         recentScenes: z
             .object({

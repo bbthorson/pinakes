@@ -186,6 +186,9 @@ resolved to nothing but are listed in `non_entities.yaml` — a road-stop diner,
 montage descriptor — kept as prose so the information survives without inventing
 a place record for a one-off.
 
+`onPageSummary` is what everyone present saw, and `onPageSummaryFor` lists a
+`subject` and `text` for any participant who saw less. Both are optional.
+
 `sequence` is the configurable middle tier between book and chapter. Supper Club
 Secrets sets `sequenceField: "meal"` in `pinakes.yaml`, so its chapters carry
 `meal: 2` and the record carries `sequence: 2`. Another universe names it an

@@ -67,6 +67,8 @@ export const SceneSpecSchema = z
          * reactive `after:` characters and the narrator.
          */
         lockedMove: LockedMoveSchema.optional(),
+        /** This character's own reroll token, over the scene's: a new draw for them and no one else. */
+        reroll: z.union([z.string(), z.number()]).optional(),
         /**
          * Optional list of other characters in this scene whose winning
          * observable move (`say`, plus `physicalTell` if in-room) this

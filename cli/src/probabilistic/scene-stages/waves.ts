@@ -17,8 +17,10 @@ import {
   mapLimit,
   ran,
   readJson,
+  readText,
   resolveAfterText,
   resolveBookKey,
+  saveMoves,
   sha,
   writeFile,
   writerPrompt,
@@ -70,7 +72,8 @@ export async function runWaves(run: SceneRun): Promise<boolean> {
     }
   };
 
-  for (const wave of computeWaves(spec.characters)) {
+  for (const all of computeWaves(spec.characters)) {
+    const wave = all.filter((c) => run.selected.has(c.name));
     for (const c of wave) {
       if (c.lockedMove) continue;
       const afterText = resolveAfterText(run, c, false);
@@ -91,9 +94,13 @@ export async function runWaves(run: SceneRun): Promise<boolean> {
     if (stages.includes('sample') && !(await sampleWave(run, wave, scorer))) return false;
   }
 
-  if (stages.includes('brief')) ran(run, 'brief');
-  if (stages.includes('moves')) ran(run, 'moves');
-  if (stages.includes('sample')) ran(run, 'sample');
+  // A stage run for one character isn't done until everyone has its file.
+  for (const [stage, dir, ext] of [['brief', 'briefs', 'md'], ['moves', 'moves', 'json'], ['sample', 'rolls', 'json']] as const) {
+    if (!stages.includes(stage)) continue;
+    const done = (c: CastMember) =>
+      run.selected.has(c.name) || Boolean(c.lockedMove) || exists(run, `${dir}/${characterSlug(c.name)}.${ext}`);
+    if (spec.characters.every(done)) ran(run, stage);
+  }
   return true;
 }
 
@@ -132,10 +139,10 @@ async function movesWave(
     const rel = `moves/${characterSlug(c.name)}.json`;
     const current = sha(writerPrompt(run, c.name));
     entry.briefHash = current;
-    if (exists(run, rel)) {
+    if (exists(run, rel) && !run.rewriting.has(c.name)) {
       if (entry.movesFromBriefHash && entry.movesFromBriefHash !== current) {
         errors.push(
-          `${c.name}: ${rel} was written from an older brief. Delete it to write the moves again, or check it against briefs/${characterSlug(c.name)}.md and delete its movesFromBriefHash in manifest.json.`
+          `${c.name}: ${rel} was written from an older brief. Write the moves again with --rewrite, or check it against briefs/${characterSlug(c.name)}.md and delete its movesFromBriefHash in manifest.json.`
         );
         continue;
       }
@@ -160,17 +167,24 @@ async function movesWave(
     toWrite.forEach(({ c, rel, current }, i) => {
       const res = results[i];
       const entry = entries.get(c.name)!;
-      if (res.usage) entry.usage = res.usage;
-      if (res.model) entry.model = res.model;
       if (!res.ok || !res.brief) {
+        // Tokens were spent whether or not the moves were usable, but a
+        // failed rewrite leaves the old moves in place, with their provenance.
+        if (!exists(run, rel)) {
+          if (res.usage) entry.usage = res.usage;
+          if (res.model) entry.model = res.model;
+        }
         errors.push(res.error ?? `${c.name}: the writer failed.`);
         return;
       }
       const masked = (['A', 'B', 'C'] as const).filter((id) => res.mask?.[id].masked);
       if (masked.length) run.warnings.push(`${c.name}: move${masked.length > 1 ? 's' : ''} ${masked.join(', ')} masked by held-secret rules.`);
-      writeFile(run, rel, JSON.stringify(res.brief, null, 2) + '\n');
-      entry.movesFromBriefHash = current;
-      entry.movesSource = 'writer';
+      saveMoves(run, c, res.brief, {
+        briefHash: current,
+        source: 'writer',
+        ...(res.model ? { model: res.model } : {}),
+        ...(res.usage ? { usage: res.usage } : {}),
+      });
     });
   }
   return errors.length === 0;
@@ -211,7 +225,7 @@ async function sampleWave(run: SceneRun, wave: CastMember[], scorer: DecisionSco
       temperature: 1,
       ...(spec.beatType ? { beatType: spec.beatType } : {}),
       scene: spec.id,
-      ...(spec.reroll !== undefined ? { reroll: spec.reroll } : {}),
+      ...((c.reroll ?? spec.reroll) !== undefined ? { reroll: c.reroll ?? spec.reroll } : {}),
       scorer: 'locked',
       rawProbs: { A: 1, B: 0, C: 0 },
       maskedMoves: [],
@@ -225,6 +239,7 @@ async function sampleWave(run: SceneRun, wave: CastMember[], scorer: DecisionSco
     const entry = run.entries.get(c.name)!;
     entry.chosenMoveId = 'A';
     entry.movesSource = 'locked';
+    delete entry.rollFromMovesHash;
   }
 
   // One character at a time, so each scorer sees only that character's
@@ -239,7 +254,7 @@ async function sampleWave(run: SceneRun, wave: CastMember[], scorer: DecisionSco
       temperature: spec.temperature,
       beatType: spec.beatType,
       scene: spec.id,
-      reroll: spec.reroll,
+      reroll: c.reroll ?? spec.reroll,
     });
     if (sampled.errors.length) errors.push(...sampled.errors);
     else outcomes.push(sampled.outcomes[0].outcome);
@@ -248,7 +263,9 @@ async function sampleWave(run: SceneRun, wave: CastMember[], scorer: DecisionSco
   outcomes.forEach((outcome, i) => {
     const c = unlocked[i].c;
     writeFile(run, `rolls/${characterSlug(c.name)}.json`, JSON.stringify(outcome.log, null, 2) + '\n');
-    run.entries.get(c.name)!.chosenMoveId = outcome.log!.chosenMoveId;
+    const entry = run.entries.get(c.name)!;
+    entry.chosenMoveId = outcome.log!.chosenMoveId;
+    entry.rollFromMovesHash = sha(readText(run, `moves/${characterSlug(c.name)}.json`)!);
   });
   return true;
 }

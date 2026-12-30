@@ -203,6 +203,41 @@ function requestBody(prompt: string, settings: WriterSettings): Record<string, u
 }
 
 /**
+ * Turns three moves from any blind writer into a checked brief. The identity
+ * fields come from the bundle, never the writer. Invalid moves, or three that
+ * are all masked by held-secret rules, are an error.
+ */
+export function briefFromMoves(
+  bundle: CharacterBriefPromptBundle,
+  moves: unknown,
+  rules: SecretConstraintRule[],
+  audit: { model?: string; effort?: string } = {}
+): { brief?: CharacterBrief; mask?: Record<MoveId, MoveMaskResult>; error?: string } {
+  const name = bundle.character.displayName;
+  const candidate = {
+    character: name,
+    asOf: bundle.asOf,
+    book: bundle.book,
+    chapter: bundle.chapter,
+    ...(bundle.beatType ? { beatType: bundle.beatType } : {}),
+    ...(audit.model ? { briefModel: audit.model } : {}),
+    ...(ReasoningEffortSchema.safeParse(audit.effort).success ? { reasoningEffort: audit.effort } : {}),
+    moves,
+  };
+  const checked = CharacterBriefSchema.safeParse(candidate);
+  if (!checked.success) {
+    const why = checked.error.issues.map((i) => `${i.path.join('.') || 'brief'}: ${i.message}`).join('; ');
+    return { error: `${name}: the writer's reply is not a valid brief (${why}).` };
+  }
+  const brief = checked.data;
+  const mask = evaluateDeterministicMask(brief, rules);
+  if (mask.A.masked && mask.B.masked && mask.C.masked) {
+    return { brief, mask, error: `${name}: all three written moves are masked by held-secret rules. Rewrite the moves.` };
+  }
+  return { brief, mask };
+}
+
+/**
  * Writes one character's brief. The request carries exactly
  * `renderCharacterBriefPrompt(bundle)` as its only message: no system prompt,
  * no plan, no other character.
@@ -254,34 +289,8 @@ export async function writeCharacterMoves(
     return { ok: false, model, usage, error: `${name}: the writer's reply was not JSON.` };
   }
 
-  const candidate = {
-    character: name,
-    asOf: bundle.asOf,
-    book: bundle.book,
-    chapter: bundle.chapter,
-    ...(bundle.beatType ? { beatType: bundle.beatType } : {}),
-    briefModel: model,
-    ...(ReasoningEffortSchema.safeParse(settings.effort).success ? { reasoningEffort: settings.effort } : {}),
-    moves: parsed?.moves,
-  };
-  const checked = CharacterBriefSchema.safeParse(candidate);
-  if (!checked.success) {
-    const why = checked.error.issues.map((i) => `${i.path.join('.') || 'brief'}: ${i.message}`).join('; ');
-    return { ok: false, model, usage, error: `${name}: the writer's reply is not a valid brief (${why}).` };
-  }
-  const brief = checked.data;
-
-  const mask = evaluateDeterministicMask(brief, rules);
-  if (mask.A.masked && mask.B.masked && mask.C.masked) {
-    return {
-      ok: false,
-      model,
-      usage,
-      mask,
-      brief,
-      error: `${name}: all three written moves are masked by held-secret rules. Rewrite the moves.`,
-    };
-  }
+  const { brief, mask, error } = briefFromMoves(bundle, parsed?.moves, rules, { model, effort: settings.effort });
+  if (error) return { ok: false, model, usage, error, ...(brief ? { brief } : {}), ...(mask ? { mask } : {}) };
   return { ok: true, brief, model, usage, mask };
 }
 

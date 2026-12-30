@@ -1,3 +1,4 @@
+import { provablyApart } from '../time-of-day.js';
 /**
  * The same character in two different places over overlapping dates.
  *
@@ -6,6 +7,10 @@
  * unlocated chapter) pins its characters to no particular place, so it cannot
  * co-presence-conflict (#12). Resolving also makes alias spellings of the same
  * place compare equal.
+ *
+ * Two chapters on the same single day also don't conflict when their `time:`
+ * values can both be read and share no hour: a morning market and that
+ * evening's dinner. A time that can't be read counts as any time.
  */
 export const coPresenceConflict = {
     id: 'co-presence-conflict',
@@ -33,6 +38,9 @@ export const coPresenceConflict = {
                 const startB = chB.dates[0];
                 const endB = chB.dates[chB.dates.length - 1];
                 if (!(startA <= endB && startB <= endA))
+                    continue;
+                const oneDay = startA === endA && startB === endB;
+                if (oneDay && provablyApart(chA.frontmatter.time, chB.frontmatter.time))
                     continue;
                 // Only when both chapters resolve to places and share none of them.
                 const placeIdsB = resolvedPlaceIds(chB.frontmatter.location);

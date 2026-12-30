@@ -122,6 +122,7 @@ export {
   type RunSceneResult,
 } from './probabilistic/scene-spec.js';
 export { runScene } from './probabilistic/scene.js';
+export { exportSceneBriefs, importSceneMoves } from './probabilistic/scene-stages/outside.js';
 export {
   REPLY_MAX_GRAPHEMES,
   replyAsCharacter,

@@ -115,6 +115,11 @@ function scene(ns) {
                             description: 'Observable-only summary of what happened on the page, safe for participant context bundles.',
                             maxLength: 3000,
                         },
+                        onPageSummaryFor: {
+                            type: 'array',
+                            description: 'Summaries for single participants who did not see everything `onPageSummary` says. Each replaces it for that character.',
+                            items: { type: 'ref', ref: '#characterSummary' },
+                        },
                         createdAt: {
                             type: 'string',
                             description: 'Story time as an RFC3339 datetime (midnight UTC on `storyDate`). Fictional records are ordered by story time, not authoring time.',
@@ -126,6 +131,15 @@ function scene(ns) {
                             maxLength: 1024,
                         },
                     },
+                },
+            },
+            characterSummary: {
+                type: 'object',
+                description: "One participant's own summary of a scene.",
+                required: ['subject', 'text'],
+                properties: {
+                    subject: localId('The character id.'),
+                    text: { type: 'string', description: 'What happened on the page, as far as this character saw.', maxLength: 3000 },
                 },
             },
         },

@@ -26,7 +26,7 @@ export async function estimateDraftStage(run) {
     return finish(run, true, { draftEstimate });
 }
 export async function estimateMovesStage(run) {
-    const unlocked = run.spec.characters.filter((c) => !c.lockedMove);
+    const unlocked = run.spec.characters.filter((c) => !c.lockedMove && run.selected.has(c.name));
     if (unlocked.length === 0) {
         const estimate = {
             lines: [],

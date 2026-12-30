@@ -130,6 +130,19 @@ export declare function createWriterClient(apiKeyEnv: string): WriterClient;
 export declare function writerClientForKey(apiKey: string): WriterClient;
 export declare function priceFor(model: string, inputTokens: number, outputTokens: number): number | undefined;
 /**
+ * Turns three moves from any blind writer into a checked brief. The identity
+ * fields come from the bundle, never the writer. Invalid moves, or three that
+ * are all masked by held-secret rules, are an error.
+ */
+export declare function briefFromMoves(bundle: CharacterBriefPromptBundle, moves: unknown, rules: SecretConstraintRule[], audit?: {
+    model?: string;
+    effort?: string;
+}): {
+    brief?: CharacterBrief;
+    mask?: Record<MoveId, MoveMaskResult>;
+    error?: string;
+};
+/**
  * Writes one character's brief. The request carries exactly
  * `renderCharacterBriefPrompt(bundle)` as its only message: no system prompt,
  * no plan, no other character.
